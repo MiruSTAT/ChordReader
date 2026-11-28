@@ -229,15 +229,15 @@ App:
   so — add `GET /health` field `lyrics_ai: true/false`).
 - After database lyrics arrive, show at the top of the lyrics/songbook pane:
   "From database: <Artist – Track>" + button **"Wrong song? Let the AI listen instead"** and "Search again".
-- Keep the Settings choice as the default for the automatic lookup (below); per-song buttons override it.
+- The Settings "Lyrics" source choice becomes unnecessary (the two buttons decide) → remove it; keep the AI model choice.
 - "Get lyrics again" in More options → same two choices.
 
 ### I. Lyrics progress you can see (owner: "no loading, how do I know when it's finished?")
 - Show the lyrics task card (step + % + Cancel) in EVERY tab (Chords/Lyrics/Songbook), e.g. a thin bar under
   NOW/NEXT, not only inside LyricsPane.
 - When done: "Lyrics ready ✓" snackbar/text and switch to the Songbook tab.
-- Optional: after chords are read, automatically try the database only (fast, no AI) so most songs already
-  have lyrics; if not found, just show the two buttons. Ask the owner if he wants this on by default.
+- **Owner decided (2026-11-29): NO automatic lyrics lookup.** The app never searches the database (or runs the AI)
+  until the owner presses one of the two buttons.
 
 ### Still open after that
 - **E** API for other apps (Batch 2) — needs yt-dlp + Deno on the PC.
