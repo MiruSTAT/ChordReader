@@ -12,6 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.chordreader.data.AudioExtract
+import app.chordreader.data.LyricLine
+import app.chordreader.data.Lyrics
 import app.chordreader.data.Prefs
 import app.chordreader.data.ServerApi
 import app.chordreader.data.SongMeta
@@ -38,6 +40,9 @@ sealed class Screen {
 
 /** What the "working" card on the home screen shows. progress = null -> spinning bar. */
 data class TaskUi(val step: String, val progress: Float?, val error: String? = null)
+
+/** Audio for a new song + its title + thumbnail file name ("" = none). */
+internal data class NewAudio(val file: File, val title: String, val thumb: String = "")
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     val store = SongStore(app)
@@ -66,6 +71,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var instrument by mutableStateOf(prefs.instrument)
         private set
+    var remoteCode by mutableStateOf(prefs.remoteCode)
+        private set
+    var lyricsSource by mutableStateOf(prefs.lyricsSource)
+        private set
+    var lyricsModel by mutableStateOf(prefs.lyricsModel)
+        private set
+
+    /** True when the app knows at least one way to reach the PC. */
+    val hasServer: Boolean get() = serverUrl.trim().startsWith("http") || remoteCode.isNotBlank()
 
     fun updateServerUrl(v: String) { serverUrl = v; prefs.serverUrl = v.trim() }
     fun updateMode(v: String) { mode = v; prefs.mode = v }
@@ -73,6 +87,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateShowShapes(v: Boolean) { showShapes = v; prefs.showShapes = v }
     fun updateTextScale(v: Float) { textScale = v; prefs.textScale = v }
     fun updateInstrument(v: String) { instrument = v; prefs.instrument = v }
+    fun updateRemoteCode(v: String) {
+        val c = v.trim().lowercase()
+        remoteCode = c; prefs.remoteCode = c; tunnelUrl = null
+    }
+    fun updateLyricsSource(v: String) { lyricsSource = v; prefs.lyricsSource = v }
+    fun updateLyricsModel(v: String) { lyricsModel = v; prefs.lyricsModel = v }
+
+    init {
+        // Songs saved before thumbnails existed: fetch their YouTube picture once.
+        viewModelScope.launch(Dispatchers.IO) {
+            var changed = false
+            for (m in store.list()) {
+                if (m.thumb.isNotEmpty() || !m.source.startsWith("http")) continue
+                val vid = YouTubeAudio.videoId(m.source) ?: continue
+                val t = YouTubeAudio.saveThumbnail(vid, store.dir(m.id))
+                if (t.isNotEmpty()) { store.writeMeta(m.copy(thumb = t)); changed = true }
+            }
+            if (changed) withContext(Dispatchers.Main) { songs = store.list() }
+        }
+    }
 
     private var job: Job? = null
     val busy: Boolean get() = job?.isActive == true
@@ -100,7 +134,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runNewSong(link) { dir ->
             step("Downloading the song from YouTube…", 0f)
             val r = YouTubeAudio.download(link, dir) { p -> step("Downloading the song from YouTube…", p) }
-            r.file to r.title
+            val thumb = r.videoId?.let { YouTubeAudio.saveThumbnail(it, dir) } ?: ""
+            NewAudio(r.file, r.title, thumb)
         }
     }
 
@@ -114,7 +149,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (mime.startsWith("video/")) {
                 step("Taking the sound out of the video…", null)
                 val out = File(dir, "audio.m4a")
-                if (AudioExtract.extractAudio(ctx, uri, out)) return@runNewSong out to title
+                if (AudioExtract.extractAudio(ctx, uri, out)) return@runNewSong NewAudio(out, title)
             }
             val ext = name.substringAfterLast('.', "audio").take(5).lowercase()
             val out = File(dir, "audio.$ext")
@@ -122,7 +157,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (input == null) throw IOException("Could not open that file")
                 out.outputStream().use { input.copyTo(it) }
             }
-            out to title
+            NewAudio(out, title)
         }
     }
 
@@ -131,15 +166,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runNewSong("recording") { dir ->
             val out = File(dir, "audio.m4a")
             if (!rec.renameTo(out)) { rec.copyTo(out, overwrite = true); rec.delete() }
-            out to title
+            NewAudio(out, title)
         }
         screen = Screen.Home
     }
 
-    private fun runNewSong(source: String, getAudio: suspend (File) -> Pair<File, String>) {
+    private fun runNewSong(source: String, getAudio: suspend (File) -> NewAudio) {
         if (busy) return
-        val base = serverUrl.trim()
-        if (!base.startsWith("http")) {
+        if (!hasServer) {
             task = TaskUi("", null, "Add your server address in Settings first.")
             return
         }
@@ -149,15 +183,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         task = TaskUi("Starting…", null)
         job = viewModelScope.launch {
             try {
-                val (audio, title) = withContext(Dispatchers.IO) { getAudio(dir) }
-                val result = analyse(base, audio, chosenMode)
+                val (audio, title, thumb) = withContext(Dispatchers.IO) { getAudio(dir) }
+                val result = analyse(audio, chosenMode)
                 withContext(Dispatchers.IO) {
                     store.writeAnalysis(id, result)
                     store.writeMeta(
                         SongMeta(
                             id = id, title = title, source = source, audio = audio.name,
                             created = System.currentTimeMillis(),
-                            key = result.optString("key", ""), bpm = result.optDouble("bpm", 0.0)
+                            key = result.optString("key", ""), bpm = result.optDouble("bpm", 0.0),
+                            thumb = thumb
                         )
                     )
                 }
@@ -178,8 +213,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun reanalyse(id: String, newMode: String) {
         if (busy) return
         val meta = store.readMeta(id) ?: return
-        val base = serverUrl.trim()
-        if (!base.startsWith("http")) {
+        if (!hasServer) {
             task = TaskUi("", null, "Add your server address in Settings first.")
             return
         }
@@ -187,7 +221,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.Home
         job = viewModelScope.launch {
             try {
-                val result = analyse(base, File(store.dir(id), meta.audio), newMode)
+                val result = analyse(File(store.dir(id), meta.audio), newMode)
                 withContext(Dispatchers.IO) {
                     store.writeAnalysis(id, result)
                     store.writeMeta(meta.copy(edits = emptyMap(), key = result.optString("key", meta.key),
@@ -205,39 +239,131 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun analyse(base: String, audio: File, mode: String): JSONObject =
-        withContext(Dispatchers.IO) {
-            val api = ServerApi(base)
-            step("Connecting to the chord server on your PC…", null)
-            val wakeDeadline = System.currentTimeMillis() + 30_000L
-            while (!api.isAwake()) {
-                if (System.currentTimeMillis() > wakeDeadline)
-                    throw IOException("Can't reach your PC. Is the Chord Reader server window open, and is your phone on the same Wi-Fi?")
-                delay(5000)
+    // ------------------------------------------------------------ finding the PC
+    /** Last internet address of the PC (Cloudflare tunnel), read from ntfy. */
+    @Volatile private var tunnelUrl: String? = null
+
+    /**
+     * Home Wi-Fi first (fast). If that fails and a connection code is set,
+     * look up the PC's current internet address and use that.
+     * Returns (api, "home" | "internet") or null.
+     */
+    private fun findServer(): Pair<ServerApi, String>? {
+        val home = serverUrl.trim()
+        val code = remoteCode.trim()
+        if (home.startsWith("http")) {
+            val api = ServerApi(home, code)
+            if (api.isAwake()) return api to "home"
+        }
+        if (code.isEmpty()) return null
+        tunnelUrl?.let { u ->
+            val api = ServerApi(u, code)
+            if (api.isAwake()) return api to "internet"
+        }
+        val u = ServerApi.lookupTunnel(code) ?: return null
+        tunnelUrl = u
+        val api = ServerApi(u, code)
+        return if (api.isAwake()) api to "internet" else null
+    }
+
+    private suspend fun connect(onStep: (String) -> Unit): ServerApi {
+        onStep("Connecting to the chord server on your PC…")
+        val deadline = System.currentTimeMillis() + 40_000L
+        while (true) {
+            findServer()?.let { return it.first }
+            if (System.currentTimeMillis() > deadline) throw IOException(
+                if (remoteCode.isBlank()) "Can't reach your PC. Is the Chord Reader server window open, and is your phone on the same Wi-Fi?"
+                else "Can't reach your PC. Is the Chord Reader server window open? (Check the connection code in Settings.)"
+            )
+            delay(4000)
+        }
+    }
+
+    /** Wait for a server job to finish, reporting its progress. */
+    private suspend fun waitForJob(api: ServerApi, jobId: String, onStep: (String, Float) -> Unit): JSONObject {
+        var failures = 0
+        while (true) {
+            delay(3000)
+            val s: JSONObject? = try {
+                api.poll(jobId).also { failures = 0 }
+            } catch (e: IOException) {
+                failures++                      // short network hiccup: just try again
+                if (failures > 10) throw e
+                null
             }
+            if (s == null) continue
+            when (s.optString("status")) {
+                "done" -> return s.getJSONObject("result")
+                "error" -> throw IOException(s.optString("message", "The server could not read this song"))
+                else -> onStep(s.optString("message", "Working…"), s.optInt("progress", 0) / 100f)
+            }
+        }
+    }
+
+    private suspend fun analyse(audio: File, mode: String): JSONObject =
+        withContext(Dispatchers.IO) {
+            val api = connect { step(it, null) }
             step("Uploading the song…", null)
             val jobId = api.submit(audio, mode)
-            var result: JSONObject? = null
-            var failures = 0
-            while (result == null) {
-                delay(3000)
-                var s: JSONObject? = null
-                try {
-                    s = api.poll(jobId)
-                    failures = 0
-                } catch (e: IOException) {
-                    failures++                      // short network hiccup: just try again
-                    if (failures > 10) throw e
-                }
-                if (s == null) continue
-                when (s.optString("status")) {
-                    "done" -> result = s.getJSONObject("result")
-                    "error" -> throw IOException(s.optString("message", "The server could not read this song"))
-                    else -> step(s.optString("message", "Working…"), s.optInt("progress", 0) / 100f)
-                }
-            }
-            result!!
+            waitForJob(api, jobId) { msg, p -> step(msg, p) }
         }
+
+    // ------------------------------------------------------------ lyrics
+    /** Lyrics job state, shown on the song screen. */
+    var lyricsTask by mutableStateOf<TaskUi?>(null)
+    var lyricsTaskSong by mutableStateOf<String?>(null)
+        private set
+    var lyricsVersion by mutableIntStateOf(0)
+        private set
+    private var lyricsJob: Job? = null
+
+    fun getLyrics(id: String) {
+        if (lyricsJob?.isActive == true) return
+        val meta = store.readMeta(id) ?: return
+        val analysisDur = store.readAnalysis(id)?.duration ?: 0.0
+        if (!hasServer) {
+            lyricsTaskSong = id
+            lyricsTask = TaskUi("", null, "Add your server address in Settings first.")
+            return
+        }
+        val src = lyricsSource
+        val model = lyricsModel
+        lyricsTaskSong = id
+        lyricsTask = TaskUi("Starting…", null)
+        fun lstep(t: String, p: Float?) = main.post { if (lyricsJob?.isActive == true) lyricsTask = TaskUi(t, p) }
+        lyricsJob = viewModelScope.launch {
+            try {
+                val l = withContext(Dispatchers.IO) {
+                    val api = connect { lstep(it, null) }
+                    lstep("Uploading the song…", null)
+                    val jobId = api.submitLyrics(File(store.dir(id), meta.audio), meta.title, analysisDur, src, model)
+                    val r = waitForJob(api, jobId) { msg, p -> lstep(msg, p) }
+                    val a = r.getJSONArray("lines")
+                    val lines = List(a.length()) { i ->
+                        val o = a.getJSONObject(i)
+                        LyricLine(o.optDouble("start"), o.optDouble("end"), o.optString("text"))
+                    }.filter { it.text.isNotBlank() }
+                    if (lines.isEmpty()) throw IOException("No lyrics were found in this song.")
+                    Lyrics(r.optString("source"), r.optString("language"), lines).also { store.writeLyrics(id, it) }
+                }
+                lyricsVersion++
+                lyricsTask = null
+            } catch (e: CancellationException) {
+                lyricsTask = null
+                throw e
+            } catch (e: Throwable) {
+                lyricsTask = TaskUi("", null, friendly(e))
+            }
+        }
+    }
+
+    fun cancelLyrics() { lyricsJob?.cancel(); lyricsTask = null }
+    fun dismissLyricsTask() { if (lyricsJob?.isActive != true) lyricsTask = null }
+
+    fun saveLyrics(id: String, l: Lyrics) {
+        store.writeLyrics(id, l)
+        lyricsVersion++
+    }
 
     private fun displayName(uri: Uri): String? = try {
         getApplication<Application>().contentResolver.query(uri, null, null, null, null)?.use { c ->
@@ -274,20 +400,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun testServer() {
-        val base = serverUrl.trim()
         serverCheck = "Checking…"
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                val api = ServerApi(base)
-                var awake = false
-                val deadline = System.currentTimeMillis() + 15_000L
-                while (!awake && System.currentTimeMillis() < deadline) {
-                    awake = api.isAwake()
-                    if (!awake) delay(5000)
+            val how = withContext(Dispatchers.IO) {
+                var found: String? = null
+                val deadline = System.currentTimeMillis() + 20_000L
+                while (found == null && System.currentTimeMillis() < deadline) {
+                    found = findServer()?.second
+                    if (found == null) delay(4000)
                 }
-                awake
+                found
             }
-            serverCheck = if (ok) "✓ Connected! The server is working." else "✗ Couldn't reach your PC. Check the address, that the server window is open, and that the phone is on the same Wi-Fi."
+            serverCheck = when (how) {
+                "home" -> "✓ Connected over home Wi-Fi."
+                "internet" -> "✓ Connected over the internet."
+                else -> "✗ Couldn't reach your PC. Check that the server window is open, the address / connection code, and (for home Wi-Fi) that the phone is on the same Wi-Fi."
+            }
         }
     }
 }

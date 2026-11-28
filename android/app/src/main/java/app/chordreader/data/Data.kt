@@ -16,12 +16,14 @@ data class SongMeta(
     val bpm: Double,
     val transpose: Int = 0,
     val capo: Int = 0,
-    val edits: Map<Int, String> = emptyMap()
+    val edits: Map<Int, String> = emptyMap(),
+    /** file name of the YouTube thumbnail in the song folder ("" = none) */
+    val thumb: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("title", title); put("source", source); put("audio", audio)
         put("created", created); put("key", key); put("bpm", bpm)
-        put("transpose", transpose); put("capo", capo)
+        put("transpose", transpose); put("capo", capo); put("thumb", thumb)
         val e = JSONObject()
         for ((k, v) in edits) e.put(k.toString(), v)
         put("edits", e)
@@ -48,7 +50,8 @@ data class SongMeta(
                 bpm = o.optDouble("bpm", 0.0),
                 transpose = o.optInt("transpose", 0),
                 capo = o.optInt("capo", 0),
-                edits = edits
+                edits = edits,
+                thumb = o.optString("thumb", "")
             )
         }
     }
@@ -84,6 +87,33 @@ class Analysis(
     }
 }
 
+/** One lyrics line. start/end in seconds (song time). */
+data class LyricLine(val start: Double, val end: Double, val text: String)
+
+/** lyrics.json: where the lyrics came from + the lines. */
+data class Lyrics(val source: String, val language: String, val lines: List<LyricLine>) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("source", source); put("language", language)
+        put("lines", JSONArray().apply {
+            lines.forEach { put(JSONObject().put("start", it.start).put("end", it.end).put("text", it.text)) }
+        })
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): Lyrics {
+            val a = o.optJSONArray("lines") ?: JSONArray()
+            return Lyrics(
+                source = o.optString("source", ""),
+                language = o.optString("language", ""),
+                lines = List(a.length()) { i ->
+                    val l = a.getJSONObject(i)
+                    LyricLine(l.optDouble("start", 0.0), l.optDouble("end", 0.0), l.optString("text", ""))
+                }
+            )
+        }
+    }
+}
+
 /** Songs live in the app's private storage: songs/<id>/{audio, analysis.json, meta.json} */
 class SongStore(context: Context) {
     private val root = File(context.filesDir, "songs").apply { mkdirs() }
@@ -114,6 +144,16 @@ class SongStore(context: Context) {
         File(dir(id), "analysis.json").writeText(result.toString())
     }
 
+    fun readLyrics(id: String): Lyrics? = try {
+        Lyrics.fromJson(JSONObject(File(dir(id), "lyrics.json").readText()))
+    } catch (e: Exception) {
+        null
+    }
+
+    fun writeLyrics(id: String, l: Lyrics) {
+        File(dir(id), "lyrics.json").writeText(l.toJson().toString())
+    }
+
     fun delete(id: String) {
         dir(id).deleteRecursively()
     }
@@ -138,6 +178,18 @@ class Prefs(context: Context) {
     var instrument: String
         get() = sp.getString("instrument", "guitar") ?: "guitar"
         set(v) = sp.edit().putString("instrument", v).apply()
+    /** Code shown in the PC server window. Lets the app find the PC over the internet. */
+    var remoteCode: String
+        get() = sp.getString("remote_code", "") ?: ""
+        set(v) = sp.edit().putString("remote_code", v).apply()
+    /** Lyrics: "auto" = lyrics database first, then AI · "ai" = AI only */
+    var lyricsSource: String
+        get() = sp.getString("lyrics_source", "auto") ?: "auto"
+        set(v) = sp.edit().putString("lyrics_source", v).apply()
+    /** Whisper model: "large-v3" (most accurate) or "large-v3-turbo" (faster) */
+    var lyricsModel: String
+        get() = sp.getString("lyrics_model", "large-v3") ?: "large-v3"
+        set(v) = sp.edit().putString("lyrics_model", v).apply()
     var textScale: Float
         get() = sp.getFloat("scale", 1.15f)
         set(v) = sp.edit().putFloat("scale", v).apply()

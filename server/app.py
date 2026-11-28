@@ -4,14 +4,23 @@ Chord Reader server (runs on your own PC).
 API
   GET  /health                  -> {"ok": true}
   POST /analyze  (file, mode)   -> {"job_id": "..."}      mode = standard | vocal_removal
+  POST /lyrics   (file, title, duration, source, model) -> {"job_id": "..."}
+                                   source = auto (lyrics database, then AI) | ai
   GET  /job/{job_id}            -> {"status", "progress", "message", "result"?}
+
+Requests through the internet tunnel (see remote.py) need header X-Access-Code.
 
 Why a job queue: one song takes minutes on a free CPU, longer than a phone keeps
 an HTTP request open. So the phone uploads, gets a job id, and checks back.
 """
+import os
+
+# torch and the Whisper engine both bring an OpenMP library on Windows; allow both to load
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
 import hashlib
 import json
-import os
 import queue
 import shutil
 import tempfile
@@ -20,9 +29,12 @@ import time
 import traceback
 import uuid
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 
 import analysis
+import lyrics
+import remote
 
 # Results are kept next to the server (server/cache/) so you can open them on the PC.
 CACHE_DIR = os.environ.get("CR_CACHE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache"))
@@ -35,10 +47,28 @@ jobs = {}
 work_q = queue.Queue()
 
 
+@app.middleware("http")
+async def check_code(request: Request, call_next):
+    # Home Wi-Fi: open. Through the internet tunnel: the connection code is required.
+    if remote.came_through_tunnel(request.headers) and not remote.code_ok(request.headers):
+        return JSONResponse({"detail": "Wrong connection code. Check it in the app Settings."}, status_code=401)
+    return await call_next(request)
+
+
+@app.on_event("startup")
+def startup():
+    remote.start(int(os.environ.get("CR_PORT", "7860")))
+
+
+@app.on_event("shutdown")
+def shutdown():
+    remote.stop()
+
+
 def worker():
-    # One job at a time: the free CPU only has 2 cores.
+    # One job at a time: the PC's CPU does all the work.
     while True:
-        job_id, path, mode, cache_file = work_q.get()
+        job_id, path, run, cache_file = work_q.get()
         job = jobs[job_id]
 
         def progress(p, msg):
@@ -46,14 +76,17 @@ def worker():
 
         try:
             job["status"] = "running"
-            result = analysis.analyse(path, mode, progress)
-            with open(cache_file, "w") as f:
-                json.dump(result, f)
-            job["result"], job["status"] = result, "done"
+            result = run(path, progress)
+            with open(cache_file, "w", encoding="utf-8") as f:
+                json.dump(result, f, ensure_ascii=False)
+            job["result"], job["status"], job["progress"] = result, "done", 100
+        except lyrics.LyricsError as e:
+            job["status"], job["message"] = "error", str(e)
         except Exception as e:
             traceback.print_exc()
-            job["status"], job["message"] = "error", f"Analysis failed: {e}"
+            job["status"], job["message"] = "error", f"Failed: {e}"
         finally:
+            job["finished"] = time.time()
             shutil.rmtree(os.path.dirname(path), ignore_errors=True)
             work_q.task_done()
 
@@ -62,9 +95,43 @@ threading.Thread(target=worker, daemon=True).start()
 
 
 def cleanup_jobs():
+    # forget finished jobs after 6 hours (running / waiting jobs are kept)
     cutoff = time.time() - 6 * 3600
-    for k in [k for k, v in jobs.items() if v["created"] < cutoff]:
+    for k in [k for k, v in jobs.items() if v.get("finished", time.time()) < cutoff]:
         jobs.pop(k, None)
+
+
+async def save_upload(file):
+    """Save the upload to a temp folder. Returns (path, sha256)."""
+    tmpdir = tempfile.mkdtemp(prefix="up_")
+    path = os.path.join(tmpdir, "input" + os.path.splitext(file.filename or "")[1][:8])
+    h = hashlib.sha256()
+    size = 0
+    with open(path, "wb") as out:
+        while chunk := await file.read(1024 * 1024):
+            size += len(chunk)
+            if size > MAX_UPLOAD:
+                shutil.rmtree(tmpdir, ignore_errors=True)
+                raise HTTPException(413, "File too large (max 200 MB)")
+            h.update(chunk)
+            out.write(chunk)
+    return path, h.hexdigest()
+
+
+def queue_job(path, run, cache_file):
+    """Answer from the cache if this was done before, else put the job in line."""
+    job_id = uuid.uuid4().hex[:12]
+    if os.path.exists(cache_file):                 # same song done before: instant
+        with open(cache_file, encoding="utf-8") as f:
+            jobs[job_id] = {"status": "done", "progress": 100, "message": "Done (cached)",
+                            "result": json.load(f), "created": time.time(), "finished": time.time()}
+        shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+        return {"job_id": job_id}
+    jobs[job_id] = {"status": "queued", "progress": 0,
+                    "message": f"Waiting in line ({work_q.qsize()} ahead)",
+                    "result": None, "created": time.time()}
+    work_q.put((job_id, path, run, cache_file))
+    return {"job_id": job_id}
 
 
 @app.get("/")
@@ -78,27 +145,11 @@ async def analyze(file: UploadFile = File(...), mode: str = Form("standard")):
     if mode not in ("standard", "vocal_removal"):
         mode = "standard"
     cleanup_jobs()
-    tmpdir = tempfile.mkdtemp(prefix="up_")
-    path = os.path.join(tmpdir, "input" + os.path.splitext(file.filename or "")[1][:8])
-    h = hashlib.sha256()
-    size = 0
-    with open(path, "wb") as out:
-        while chunk := await file.read(1024 * 1024):
-            size += len(chunk)
-            if size > MAX_UPLOAD:
-                shutil.rmtree(tmpdir, ignore_errors=True)
-                raise HTTPException(413, "File too large (max 200 MB)")
-            h.update(chunk)
-            out.write(chunk)
-
-    job_id = uuid.uuid4().hex[:12]
-    cache_file = os.path.join(CACHE_DIR, f"{h.hexdigest()}_{mode}_v2.json")
-    if os.path.exists(cache_file):                 # same song analysed before: instant
-        with open(cache_file) as f:
-            jobs[job_id] = {"status": "done", "progress": 100, "message": "Done (cached)",
-                            "result": json.load(f), "created": time.time()}
-        shutil.rmtree(tmpdir, ignore_errors=True)
-        return {"job_id": job_id}
+    path, digest = await save_upload(file)
+    tmpdir = os.path.dirname(path)
+    cache_file = os.path.join(CACHE_DIR, f"{digest}_{mode}_v2.json")
+    if os.path.exists(cache_file):
+        return queue_job(path, None, cache_file)
 
     try:
         dur = float(analysis.sf.info(path).duration)
@@ -108,11 +159,20 @@ async def analyze(file: UploadFile = File(...), mode: str = Form("standard")):
         shutil.rmtree(tmpdir, ignore_errors=True)
         raise HTTPException(413, "Song too long (max 15 minutes)")
 
-    jobs[job_id] = {"status": "queued", "progress": 0,
-                    "message": f"Waiting in line ({work_q.qsize()} ahead)",
-                    "result": None, "created": time.time()}
-    work_q.put((job_id, path, mode, cache_file))
-    return {"job_id": job_id}
+    return queue_job(path, lambda p, prog: analysis.analyse(p, mode, prog), cache_file)
+
+
+@app.post("/lyrics")
+async def get_lyrics(file: UploadFile = File(...), title: str = Form(""), duration: float = Form(0.0),
+                     source: str = Form("auto"), model: str = Form("large-v3")):
+    if source not in ("auto", "ai"):
+        source = "auto"
+    if model not in lyrics.MODELS:
+        model = "large-v3"
+    cleanup_jobs()
+    path, digest = await save_upload(file)
+    cache_file = os.path.join(CACHE_DIR, f"{digest}_lyrics_{source}_{model}_v1.json")
+    return queue_job(path, lambda p, prog: lyrics.get_lyrics(p, title, duration, source, model, prog), cache_file)
 
 
 @app.get("/job/{job_id}")

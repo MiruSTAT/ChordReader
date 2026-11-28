@@ -5,3 +5,6 @@ android/local.properties
 *.log
 __pycache__/
 server/cache/
+server/cloudflared.exe
+server/cloudflared.part
+server/config.json

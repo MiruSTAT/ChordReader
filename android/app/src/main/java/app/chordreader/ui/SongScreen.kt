@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import app.chordreader.MainViewModel
 import app.chordreader.Screen
 import app.chordreader.data.Analysis
+import app.chordreader.data.Lyrics
 import app.chordreader.data.SongMeta
 import app.chordreader.music.Chords
 import kotlinx.coroutines.delay
@@ -158,6 +160,10 @@ fun SongScreen(vm: MainViewModel, id: String) {
     var editMode by remember { mutableStateOf(false) }
     var showOptions by remember { mutableStateOf(false) }
     var editBeat by remember { mutableStateOf<Int?>(null) }
+    val lyrics = remember(id, vm.lyricsVersion) { vm.store.readLyrics(id) }
+    // what the middle of the screen shows: "chords", "lyrics" or "both" (split view)
+    var view by remember(id) { mutableStateOf(if (lyrics != null) "both" else "chords") }
+    var editLine by remember { mutableStateOf<Int?>(null) }
 
     // Ask the player for the time 25x per second -> chord grid follows the music
     LaunchedEffect(holder) {
@@ -308,16 +314,37 @@ fun SongScreen(vm: MainViewModel, id: String) {
                 fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
         }
 
+        // ---------------- Chords / Lyrics / Both
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("chords" to "Chords", "lyrics" to "Lyrics", "both" to "Both").forEach { (v, name) ->
+                val mod = Modifier.weight(1f).heightIn(min = 44.dp)
+                if (view == v) Button(onClick = { view = v }, modifier = mod) { Text(name, fontSize = 15.sp) }
+                else OutlinedButton(onClick = { view = v }, modifier = mod) { Text(name, fontSize = 15.sp) }
+            }
+        }
+
         // ---------------- chord grid (one row = one bar)
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
-        ) {
-            itemsIndexed(bars) { _, bar ->
-                BarRow(bar, labels, cur) { i ->
-                    if (editMode) editBeat = i else seekTo((analysis.beats[i] * 1000 / timeScale).toInt())
+        if (view != "lyrics") {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                itemsIndexed(bars) { _, bar ->
+                    BarRow(bar, labels, cur) { i ->
+                        if (editMode) editBeat = i else seekTo((analysis.beats[i] * 1000 / timeScale).toInt())
+                    }
                 }
             }
+        }
+
+        // ---------------- lyrics (current line highlighted, tap a line to edit / jump)
+        if (view != "chords") {
+            LyricsPane(
+                vm = vm, id = id, lyrics = lyrics, tSong = posMs / 1000.0 * timeScale, follow = follow,
+                onTapLine = { editLine = it },
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
         }
 
         // ---------------- player controls
@@ -391,9 +418,48 @@ fun SongScreen(vm: MainViewModel, id: String) {
                         Text(if (other == "vocal_removal") "Read again with vocal removal" else "Read again in standard mode")
                     }
                     Label("Read with: " + if (analysis.mode == "standard") "standard" else "vocal removal")
+                    if (lyrics != null) {
+                        OutlinedButton(onClick = { view = "both"; vm.getLyrics(id) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Get lyrics again (uses the Lyrics setting)")
+                        }
+                    }
                 }
             }
         }
+    }
+
+    // ---------------- edit one lyrics line
+    val el = editLine
+    if (el != null && lyrics != null && el in lyrics.lines.indices) {
+        val line = lyrics.lines[el]
+        var text by remember(el) { mutableStateOf(line.text) }
+        AlertDialog(
+            onDismissRequest = { editLine = null },
+            title = { Text("Lyrics line") },
+            text = {
+                Column {
+                    Label("Fix the words, or play the song from this line.")
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(value = text, onValueChange = { text = it },
+                        textStyle = TextStyle(fontSize = 18.sp))
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        seekTo((line.start * 1000 / timeScale).toInt())
+                        if (!holder.isPlaying()) togglePlay()
+                        editLine = null
+                    }) { Text("▶  Play from here") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val lines = lyrics.lines.toMutableList()
+                    lines[el] = line.copy(text = text.trim())
+                    vm.saveLyrics(id, lyrics.copy(lines = lines))
+                    editLine = null
+                }) { Text("Save", fontSize = 17.sp) }
+            },
+            dismissButton = { TextButton(onClick = { editLine = null }) { Text("Cancel") } }
+        )
     }
 
     // ---------------- edit one chord
@@ -492,5 +558,89 @@ private fun SwitchRow(title: String, value: Boolean, onChange: (Boolean) -> Unit
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(title, fontSize = 16.sp, modifier = Modifier.weight(1f))
         Switch(checked = value, onCheckedChange = onChange)
+    }
+}
+
+/** Which lyrics line is playing at time t (seconds)? -1 = none yet. */
+private fun lineIndexAt(l: Lyrics, t: Double): Int {
+    var idx = -1
+    for (i in l.lines.indices) {
+        if (l.lines[i].start <= t) idx = i else break
+    }
+    return idx
+}
+
+@Composable
+private fun LyricsPane(
+    vm: MainViewModel, id: String, lyrics: Lyrics?, tSong: Double, follow: Boolean,
+    onTapLine: (Int) -> Unit, modifier: Modifier
+) {
+    val task = if (vm.lyricsTaskSong == id) vm.lyricsTask else null
+    Column(modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        if (task != null) {
+            Card {
+                if (task.error != null) {
+                    Text("Couldn't get lyrics", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ErrorRed)
+                    Spacer(Modifier.height(4.dp))
+                    Text(task.error, fontSize = 15.sp)
+                    TextButton(onClick = { vm.dismissLyricsTask() }) { Text("OK") }
+                } else {
+                    Text(task.step, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    val p = task.progress
+                    if (p == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = { vm.cancelLyrics() }) { Text("Cancel") }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+        if (lyrics == null) {
+            if (task == null) {
+                Card {
+                    Text("No lyrics yet", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Label(
+                        if (vm.lyricsSource == "auto") "Looks in the lyrics database first. If the song isn't there, the AI on your PC listens to the singing (takes a while)."
+                        else "The AI on your PC listens to the singing. This takes a while."
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = { vm.getLyrics(id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Text("Get lyrics", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            return@Column
+        }
+
+        val cur = lineIndexAt(lyrics, tSong)
+        val state = rememberLazyListState()
+        LaunchedEffect(cur, follow) {
+            if (follow && cur >= 0) state.animateScrollToItem((cur - 1).coerceAtLeast(0))
+        }
+        LazyColumn(state = state, modifier = Modifier.weight(1f).fillMaxWidth()) {
+            itemsIndexed(lyrics.lines) { i, line ->
+                val isCur = i == cur && tSong <= line.end + 1.5
+                Text(
+                    line.text,
+                    fontSize = if (isCur) 20.sp else 18.sp,
+                    fontWeight = if (isCur) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isCur) Color.White else if (i < cur) Muted else Ink,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp)
+                        .background(if (isCur) Teal else Color.Transparent, RoundedCornerShape(10.dp))
+                        .clickable { onTapLine(i) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
+        Label(
+            when (lyrics.source) {
+                "lrclib" -> "Lyrics from LRCLIB · tap a line to edit"
+                "whisper" -> "Lyrics by AI (Whisper) · tap a line to fix it"
+                else -> "Tap a line to edit"
+            }
+        )
     }
 }

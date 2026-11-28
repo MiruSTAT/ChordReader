@@ -53,8 +53,8 @@ def to_wav(src, dst, sr, channels):
 
 
 # ---------------------------------------------------------------- 2. demucs
-def separate_harmony(wav44_stereo, out_path, progress=None):
-    """Keep bass + other (piano, guitar, keys...). Drop vocals and drums."""
+def _demucs(wav44_stereo):
+    """Run Demucs. Returns (stems tensor, source names, sample rate)."""
     global _demucs_model
     import torch
     from demucs.apply import apply_model
@@ -78,9 +78,24 @@ def separate_harmony(wav44_stereo, out_path, progress=None):
         out = apply_model(model, x[None], device="cpu", shifts=0, split=True,
                           overlap=0.25, progress=False, num_workers=0)[0]
     out = out * std + mean
-    src = list(model.sources)
+    return out, list(model.sources), sr
+
+
+def separate_harmony(wav44_stereo, out_path, progress=None):
+    """Keep bass + other (piano, guitar, keys...). Drop vocals and drums."""
+    out, src, sr = _demucs(wav44_stereo)
     harm = out[src.index("bass")] + out[src.index("other")]
     sf.write(out_path, harm.numpy().T, sr)
+    return out_path
+
+
+def separate_vocals(wav44_stereo, out_path):
+    """Keep only the voice (for lyrics). Saved as 16 kHz mono = what Whisper reads."""
+    import librosa
+    out, src, sr = _demucs(wav44_stereo)
+    voc = out[src.index("vocals")].mean(0).numpy()
+    voc = librosa.resample(voc, orig_sr=sr, target_sr=16000)
+    sf.write(out_path, voc, 16000)
     return out_path
 
 

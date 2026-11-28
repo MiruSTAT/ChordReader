@@ -18,9 +18,27 @@ import java.io.IOException
  */
 object YouTubeAudio {
 
-    data class Result(val file: File, val title: String)
+    data class Result(val file: File, val title: String, val videoId: String?)
 
     private const val CHUNK = 512L * 1024
+
+    private val ID = Regex("(?:v=|youtu\\.be/|shorts/|embed/|live/)([A-Za-z0-9_-]{11})")
+
+    /** "https://youtu.be/abc..." -> "abc..." (11 letters) */
+    fun videoId(link: String): String? = ID.find(link)?.groupValues?.get(1)
+
+    /** Saves the video's picture (320x180) as thumb.jpg. Returns the file name, or "" if it failed. */
+    fun saveThumbnail(videoId: String, dir: File): String = try {
+        val req = okhttp3.Request.Builder().url("https://i.ytimg.com/vi/$videoId/mqdefault.jpg").build()
+        OkDownloader.instance.client.newCall(req).execute().use { r ->
+            val bytes = r.body?.bytes()
+            if (r.isSuccessful && bytes != null && bytes.size > 500) {
+                File(dir, "thumb.jpg").writeBytes(bytes); "thumb.jpg"
+            } else ""
+        }
+    } catch (e: Exception) {
+        ""
+    }
 
     fun download(url: String, dir: File, onProgress: (Float) -> Unit): Result {
         val info = StreamInfo.getInfo(url)
@@ -37,7 +55,7 @@ object YouTubeAudio {
         val ext = if (best.format == MediaFormat.M4A) "m4a" else "webm"
         val out = File(dir, "audio.$ext")
         downloadStream(best.content, out, onProgress)
-        return Result(out, info.name ?: "YouTube song")
+        return Result(out, info.name ?: "YouTube song", videoId(url) ?: info.id)
     }
 
     private fun downloadStream(url: String, out: File, onProgress: (Float) -> Unit) {

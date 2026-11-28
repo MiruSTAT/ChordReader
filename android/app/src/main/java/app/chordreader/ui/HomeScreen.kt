@@ -2,10 +2,13 @@ package app.chordreader.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +35,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import app.chordreader.MainViewModel
 import app.chordreader.Screen
 import app.chordreader.data.SongMeta
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -79,7 +86,7 @@ fun HomeScreen(vm: MainViewModel) {
             }
         }
 
-        if (!vm.serverUrl.trim().startsWith("http")) {
+        if (!vm.hasServer) {
             item {
                 Card(Modifier.clickable { vm.screen = Screen.Settings }) {
                     Text("👋 First step", fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -178,7 +185,7 @@ fun HomeScreen(vm: MainViewModel) {
             item { Label("Songs you read will be saved here.") }
         }
         items(vm.songs, key = { it.id }) { song ->
-            SongRow(song, onOpen = { vm.screen = Screen.Song(song.id) }, onDelete = { toDelete = song })
+            SongRow(song, vm.store.dir(song.id), onOpen = { vm.screen = Screen.Song(song.id) }, onDelete = { toDelete = song })
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
@@ -198,7 +205,7 @@ fun HomeScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun SongRow(song: SongMeta, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun SongRow(song: SongMeta, dir: File, onOpen: () -> Unit, onDelete: () -> Unit) {
     val date = remember(song.created) {
         SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(song.created))
     }
@@ -207,9 +214,11 @@ private fun SongRow(song: SongMeta, onOpen: () -> Unit, onDelete: () -> Unit) {
             .fillMaxWidth()
             .background(CardWhite, RoundedCornerShape(14.dp))
             .clickable { onOpen() }
-            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Thumb(song, dir)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(song.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -219,5 +228,23 @@ private fun SongRow(song: SongMeta, onOpen: () -> Unit, onDelete: () -> Unit) {
         }
         Spacer(Modifier.width(4.dp))
         TextButton(onClick = onDelete) { Text("Delete", color = Muted, fontSize = 14.sp) }
+    }
+}
+
+/** YouTube picture (16:9), or a music note for phone files / recordings. */
+@Composable
+private fun Thumb(song: SongMeta, dir: File) {
+    val img = remember(song.id, song.thumb) {
+        if (song.thumb.isEmpty()) null
+        else try { BitmapFactory.decodeFile(File(dir, song.thumb).absolutePath)?.asImageBitmap() } catch (e: Exception) { null }
+    }
+    val shape = RoundedCornerShape(8.dp)
+    if (img != null) {
+        Image(img, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.width(96.dp).height(54.dp).clip(shape))
+    } else {
+        Box(Modifier.width(96.dp).height(54.dp).background(TealSoft, shape), contentAlignment = Alignment.Center) {
+            Text(if (song.source == "recording") "🎙" else "♪", fontSize = 24.sp, color = Teal)
+        }
     }
 }

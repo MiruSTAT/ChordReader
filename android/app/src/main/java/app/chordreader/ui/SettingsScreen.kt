@@ -69,6 +69,56 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         Card {
+            Text("Use it away from home", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Label("Type the connection code shown in the server window on your PC. The app then finds your PC over the internet by itself. Give friends the same code. Your PC must be on with the server window open.")
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = vm.remoteCode,
+                onValueChange = { vm.updateRemoteCode(it) },
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 16.sp),
+                placeholder = { Text("e.g. k7f3-9q2m-x8dp") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(4.dp))
+            Label("Leave the home address above too: at home the app uses Wi-Fi (faster).")
+        }
+
+        Card {
+            Text("Lyrics", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Choice(
+                selected = vm.lyricsSource == "auto",
+                title = "Lyrics database first, then AI",
+                desc = "Fast and exact when the song is known. Otherwise the AI listens to the singing.",
+                onClick = { vm.updateLyricsSource("auto") }
+            )
+            Choice(
+                selected = vm.lyricsSource == "ai",
+                title = "AI only",
+                desc = "Always listen to the singing (good for covers and live versions).",
+                onClick = { vm.updateLyricsSource("ai") }
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("AI model", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Choice(
+                selected = vm.lyricsModel == "large-v3",
+                title = "Whisper large-v3 (most accurate)",
+                desc = "About 10–20 min per song on your PC.",
+                onClick = { vm.updateLyricsModel("large-v3") }
+            )
+            Choice(
+                selected = vm.lyricsModel == "large-v3-turbo",
+                title = "Whisper large-v3-turbo (faster)",
+                desc = "About 3–6 min per song. Slightly less accurate.",
+                onClick = { vm.updateLyricsModel("large-v3-turbo") }
+            )
+            Spacer(Modifier.height(4.dp))
+            Label("The AI must be downloaded once on the PC: double-click download_lyrics_ai.bat in the server folder.")
+        }
+
+        Card {
             Text("How to read chords", fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Choice(

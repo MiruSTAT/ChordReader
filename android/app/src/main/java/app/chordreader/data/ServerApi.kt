@@ -10,20 +10,52 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Talks to the chord server on Hugging Face. */
-class ServerApi(baseUrl: String) {
+/**
+ * Talks to the chord server on the owner's PC.
+ * code = connection code from the server window. It is sent with every request;
+ * the PC only checks it when the request comes over the internet (Cloudflare tunnel).
+ */
+class ServerApi(baseUrl: String, private val code: String = "") {
     private val base = baseUrl.trim().trimEnd('/')
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(60, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .writeTimeout(300, TimeUnit.SECONDS)
+    private val client = shared.newBuilder()
+        .addInterceptor { chain ->
+            val r = chain.request()
+            chain.proceed(if (code.isBlank()) r else r.newBuilder().header("X-Access-Code", code).build())
+        }
         .build()
 
     private val quick = client.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
+
+    companion object {
+        private val shared = OkHttpClient.Builder()
+            .connectTimeout(60, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(300, TimeUnit.SECONDS)
+            .build()
+
+        /**
+         * The PC posts its current internet address (it changes every restart) to a private
+         * ntfy.sh topic named after the connection code. Returns the newest address, or null.
+         */
+        fun lookupTunnel(code: String): String? = try {
+            val url = "https://ntfy.sh/chordreader-${code.trim().lowercase()}/json?poll=1&since=all"
+            val q = shared.newBuilder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+            q.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                if (!r.isSuccessful) null
+                else (r.body?.string() ?: "").lines()
+                    .mapNotNull { line -> try { JSONObject(line) } catch (e: Exception) { null } }
+                    .filter { it.optString("event") == "message" }
+                    .map { it.optString("message").trim() }
+                    .lastOrNull { it.startsWith("https://") }
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
 
     /** True when the server on the PC answers. */
     fun isAwake(): Boolean = try {
@@ -41,6 +73,23 @@ class ServerApi(baseUrl: String) {
             .addFormDataPart("file", file.name, file.asRequestBody("application/octet-stream".toMediaType()))
             .build()
         client.newCall(Request.Builder().url("$base/analyze").post(body).build()).execute().use { r ->
+            val text = r.body?.string() ?: ""
+            if (!r.isSuccessful) throw IOException(errorText(r.code, text))
+            return JSONObject(text).getString("job_id")
+        }
+    }
+
+    /** source = "auto" (lyrics database, then AI) or "ai"; model = whisper model name. */
+    fun submitLyrics(file: File, title: String, duration: Double, source: String, model: String): String {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("title", title)
+            .addFormDataPart("duration", duration.toString())
+            .addFormDataPart("source", source)
+            .addFormDataPart("model", model)
+            .addFormDataPart("file", file.name, file.asRequestBody("application/octet-stream".toMediaType()))
+            .build()
+        client.newCall(Request.Builder().url("$base/lyrics").post(body).build()).execute().use { r ->
             val text = r.body?.string() ?: ""
             if (!r.isSuccessful) throw IOException(errorText(r.code, text))
             return JSONObject(text).getString("job_id")
