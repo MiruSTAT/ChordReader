@@ -50,7 +50,8 @@ First build compiled successfully (v1.0.1). Add `[skip ci]` to a commit message 
   `requirements.txt` (torch 2.4.1 CPU, lv-chordia, beat-this, demucs 4.0.1, librosa, fastapi...).
 - `server/start_server.bat`: prints `http://<LAN-IP>:7860`, runs `uvicorn app:app --host 0.0.0.0 --port 7860`.
 - API: `GET /health`, `POST /analyze` (file, mode=`standard|vocal_removal`) → `{job_id}`, `GET /job/{id}`.
-- Results cached by file hash in the system temp folder (`%TEMP%\cr_cache`, env `CR_CACHE` overrides).
+- Results cached by file hash in `server/cache/<hash>_<mode>_v2.json` (env `CR_CACHE` overrides). Bump `_vN` when
+  the pipeline changes so old results are re-analysed. JSON has `beats_tracked` / `beats_added` for checking.
 - `server/Dockerfile` + `server/README.md` are leftovers from the Hugging Face plan (unused now).
 - PC: Ryzen 5 4600G, 16 GB RAM, no GPU, Windows 11. **Internet is slow (~140 kB/s)** → big downloads take hours.
 
@@ -64,6 +65,9 @@ First build compiled successfully (v1.0.1). Add `[skip ci]` to a commit message 
 | `data/ServerApi.kt`, `data/AudioExtract.kt` | server calls; video→m4a |
 | `music/Chords.kt`, `music/GuitarShapes.kt` | parse/transpose/simplify chords; guitar shapes |
 | `ui/Theme.kt`, `HomeScreen.kt`, `SettingsScreen.kt`, `SongScreen.kt`, `ChordDiagram.kt` | UI |
+| `ui/PianoDiagram.kt` | `PianoKeyboard` canvas + piano chord card (`Chords.pianoKeys`) |
+| `ui/RecordScreen.kt` | `MicRecorder` (MediaRecorder AAC .m4a) → `vm.startRecording` → server |
+| `ui/LiveScreen.kt`, `music/LiveAudio.kt` | on-phone tuner (YIN) + live chords (FFT→chroma→templates) + lit piano keys |
 Songs are stored in app storage: `files/songs/<id>/{audio.*, analysis.json, meta.json}`.
 Chord edits are stored per beat index in the ORIGINAL key.
 
@@ -74,18 +78,21 @@ Chord edits are stored per beat index in the ORIGINAL key.
 
 ---
 
-## 9. Next updates (agreed with owner — do these next)
+## 9. Done on 2026-11-29 (build after commit 867e17e)
+1. End-of-song chords: cause = beat tracker stopping early in outros/fades (last beat stretched to the end → one
+   chord). `complete_beats()` fills gaps at the median beat spacing and extends to start/end; `complete_bar_starts()`
+   continues bar lines. App also stretches its clock if phone and server durations differ (>0.5 s and >0.5%).
+   Owner must restart the server (cache moved to `server/cache/`, v2) and re-analyse to see the fix.
+2. Piano chords: Settings "Chord pictures" → Guitar / Piano / Both (pref `instrument`). Piano ignores capo.
+3. Recorder: Home → "Record with the microphone" (RECORD_AUDIO), max 15 min.
+4. Tuner & live chords: Home card → Live screen (tabs Tuner / Live chords), 3-octave keyboard C3–B5.
+5. UI fixes: buttons use `heightIn(min=…)` (text scale no longer clips), Settings radios are whole-row Choice rows,
+   text size is a radio list.
+   Not yet tested on the owner's phone — ask for feedback/screenshots.
+
+## 10. Next updates (still to do)
 Owner rule: for big changes, give a short summary first and wait for "go". Keep replies concise.
 
-1. **Chords missing near the end of songs.** Suspect timing drift between phone playback and beat grid
-   (e.g. webm/opus or VBR m4a duration/seek), or beat tracker losing the beat near the end. First move the server
-   cache into `server/cache/` so results can be inspected from the PC folder; compare `beats` vs audio duration.
-2. **Piano chords**: piano diagram for the current chord; Settings choice Guitar / Piano / Both.
-3. **Recorder**: record from the mic (RECORD_AUDIO permission) → send to server → chords.
-4. **Tuner + live chords + piano keyboard**, real time ON THE PHONE (no server): single-note tuner (e.g. YIN),
-   live chord guess, on-screen piano that lights up the detected keys (tell owner multi-key detection is imperfect).
-5. **UI fixes** (from owner screenshots): "Choose a song or video from my phone" text clipped; Settings radio
-   options oddly spaced; "Extra large" button wraps to 2 lines; "Test connection" button clipped at top.
 6. **Access outside home Wi-Fi**: Cloudflare quick tunnel started by `start_server.bat` (free, public https).
    URL changes each restart → make the app pick it up automatically (e.g. server publishes URL somewhere the app reads).
    PC must stay on. Friends install the same APK.
@@ -97,6 +104,5 @@ Owner rule: for big changes, give a short summary first and wait for "go". Keep 
      Warn: large-v3 ≈ 3 GB one-time download (~6 h at owner's speed), ~10–20 min per song on CPU.
    - Lyrics made only when the user taps "Get lyrics". Lyrics tab + **split view** (chords top, lyrics bottom),
      current line highlighted, tap a line to edit.
-8. ~~HANDOFF.md~~ (this file — done)
 9. **YouTube thumbnails** in "My songs" list (`https://i.ytimg.com/vi/<videoId>/mqdefault.jpg`; save it with the song);
    music-note placeholder for phone files / recordings.
