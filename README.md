@@ -22,7 +22,11 @@ Hugging Face now charges for this kind of server, so your own PC does the chord 
 3. If Windows Firewall asks, tick **Private networks** → **Allow**.
 
 > Your phone must be on the same Wi-Fi as your PC. The first song is slower (the AI models download once).
-> Away from home? Install the free **Tailscale** app on both PC and phone and use the PC's Tailscale address instead.
+> **Away from home:** the server window also shows a **connection code**. Type it in the app under
+> Settings → *Use it away from home*. The app then finds your PC over the internet (free Cloudflare tunnel).
+> Friends can use the same APK + code. Your PC must stay on with the window open.
+>
+> **Lyrics AI (optional):** double-click **download_lyrics_ai.bat** once (large-v3 ≈ 3 GB, turbo ≈ 1.6 GB).
 
 ---
 

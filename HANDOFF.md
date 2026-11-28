@@ -1,6 +1,6 @@
 # Chord Reader — HANDOFF (for the next chat / AI)
 
-Last updated: 2026-11-29. Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
+Last updated: 2026-11-29 (v1.0.5). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
 Read this first, then continue with **"Next updates"** at the bottom.
 
 ---
@@ -90,19 +90,31 @@ Chord edits are stored per beat index in the ORIGINAL key.
    text size is a radio list.
    Not yet tested on the owner's phone — ask for feedback/screenshots.
 
-## 10. Next updates (still to do)
-Owner rule: for big changes, give a short summary first and wait for "go". Keep replies concise.
+## 10. Done on 2026-11-29 (build v1.0.5, commit after 1ef8cff) — NOT yet tested on the owner's phone/PC
+6. **Internet access**: `server/remote.py`. `start_server.bat` downloads `cloudflared.exe` once (curl, ~60 MB);
+   on startup the server runs `cloudflared tunnel --url http://localhost:7860` (quick tunnel, URL changes each
+   restart), parses the `*.trycloudflare.com` URL, POSTs it to ntfy.sh topic `chordreader-<code>` (re-posted
+   every 3 h because ntfy keeps ~12 h). Connection code = 12 chars, made once in `server/config.json` (gitignored),
+   printed in the server window. Middleware: requests with `cf-connecting-ip`/`cf-ray` (= came via tunnel) need
+   header `X-Access-Code`; LAN requests don't. App: Settings "Use it away from home" code field (pref
+   `remote_code`); `MainViewModel.findServer()` tries home URL first, then reads ntfy
+   (`ServerApi.lookupTunnel`, `/json?poll=1&since=all`, last https message). Friends only need APK + code.
+   Env `CR_TUNNEL=0` turns it off.
+7. **Lyrics**: `server/lyrics.py`, `POST /lyrics` (file, title, duration, source=auto|ai, model=large-v3|large-v3-turbo).
+   auto = LRCLIB search (title cleaned, "artist - track" guesses, synced only, duration within 4 s) then Whisper.
+   Whisper = faster-whisper int8 CPU on Demucs vocals stem (`analysis.separate_vocals`, 16 kHz mono), VAD on,
+   condition_on_previous_text=False, language auto. Model must be pre-downloaded with
+   `server/download_lyrics_ai.bat` (otherwise a friendly error); `faster-whisper` added to requirements →
+   owner must re-run `setup_server.bat`. `KMP_DUPLICATE_LIB_OK=TRUE` set (torch + ctranslate2 OpenMP clash).
+   Cache `<hash>_lyrics_<source>_<model>_v1.json`. App: `lyrics.json` per song (`Lyrics`/`LyricLine` in Data.kt),
+   Song screen tabs Chords / Lyrics / Both (split), current line highlighted + auto-scroll, tap line → edit /
+   play from here; "Get lyrics again" in More options. Settings: source + model radios.
+   Job cleanup now only forgets FINISHED jobs after 6 h.
+9. **Thumbnails**: `YouTubeAudio.saveThumbnail` → `thumb.jpg` (mqdefault), `SongMeta.thumb`; old YouTube songs
+   get theirs on app start; ♪ / 🎙 placeholder otherwise.
+   Not testable from the cloud sandbox: LRCLIB, ntfy, cloudflared (network blocked) — check on the owner's PC.
 
-6. **Access outside home Wi-Fi**: Cloudflare quick tunnel started by `start_server.bat` (free, public https).
-   URL changes each restart → make the app pick it up automatically (e.g. server publishes URL somewhere the app reads).
-   PC must stay on. Friends install the same APK.
-7. **Lyrics** (like YouTube auto-subtitles):
-   - Settings option A: **"Lyrics database first, then AI"** (LRCLIB synced lyrics, fallback to AI)
-   - Settings option B: **"AI only"**
-   - AI = **Whisper large-v3** (owner wants max accuracy) via faster-whisper on CPU, run on the Demucs **vocals**
-     stem, Thai + English auto-detect. Also offer **large-v3-turbo** as a model choice in Settings.
-     Warn: large-v3 ≈ 3 GB one-time download (~6 h at owner's speed), ~10–20 min per song on CPU.
-   - Lyrics made only when the user taps "Get lyrics". Lyrics tab + **split view** (chords top, lyrics bottom),
-     current line highlighted, tap a line to edit.
-9. **YouTube thumbnails** in "My songs" list (`https://i.ytimg.com/vi/<videoId>/mqdefault.jpg`; save it with the song);
-   music-note placeholder for phone files / recordings.
+## 11. Next updates (still to do)
+Owner rule: for big changes, give a short summary first and wait for "go". Keep replies concise.
+- Get test feedback on v1.0.4 (piano/recorder/tuner/UI) and v1.0.5 (thumbnails, internet, lyrics).
+- Ideas: show lyrics words under the chord grid (chords above words, like a songbook).
