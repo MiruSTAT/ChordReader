@@ -242,3 +242,33 @@ App:
 ### Still open after that
 - **E** API for other apps (Batch 2) — needs yt-dlp + Deno on the PC.
 - [Verse]/[Chorus] labels in the Songbook; Whisper word timestamps for exact chord placement.
+
+### J. Lyrics AI online via Groq (owner decision 2026-11-29: "don't take space on the PC, make most things online")
+Owner did NOT download the local Whisper models (would be ~3 GB in `C:\Users\USER\.cache\huggingface\hub\`).
+Use Groq's free Whisper API instead (same models, seconds per song, no download):
+- Free plan (checked 2026-11-29, console.groq.com docs): 20 req/min, 2,000/day, 7,200 audio s/hour,
+  28,800 audio s/day, 25 MB per upload. Models `whisper-large-v3` (WER 10.3%) / `whisper-large-v3-turbo` (12%).
+  OpenAI-compatible endpoint `https://api.groq.com/openai/v1/audio/transcriptions`
+  (`response_format=verbose_json`, `timestamp_granularities[]=segment` and `word` → word timings for the Songbook!).
+- Server `lyrics.py`: new `from_groq()`. Still separate vocals on the PC with Demucs (already installed, better
+  accuracy), encode vocals as 16 kHz mono **mp3/opus** with ffmpeg (~1 MB per song, far under 25 MB), POST with
+  key. Keep the same line filtering (no_speech / repeats). Save words per line → Songbook places chords exactly.
+- Key: owner makes a free key at console.groq.com (no card). `start_server.bat` asks once and stores it in
+  `server/config.json` (gitignored) as `groq_key`. Never put the key in the app or the repo.
+- Order for the "AI listens" button: Groq if a key is set → else local Whisper if downloaded → else friendly error
+  "Add a Groq key (free) — run start_server.bat". Rate-limit 429 → message "Groq limit reached, try in a few minutes".
+- App Settings: replace "AI model" with "Lyrics AI: Groq large-v3 (accurate) / Groq turbo (faster)".
+- `download_lyrics_ai.bat` stays only as an optional offline backup; README/handoff say it's not needed.
+- Privacy note for the owner: only the separated vocals are sent to Groq.
+
+### K. Move more of the server online (investigate, ask owner before building)
+Owner wants as little as possible on the PC. Today the PC holds venv (torch, Demucs, Beat This!, lv-chordia —
+several GB) + runs chord reading. Note: the PHONE downloads YouTube audio, so a cloud server would not hit
+YouTube IP blocks for `/analyze` (it only receives uploaded audio). Options to check (verify current free limits
+with real sources before proposing):
+- Hugging Face Spaces with the **Gradio SDK on free CPU basic** (Docker Spaces were paid when checked earlier —
+  re-check whether Gradio CPU Spaces are still free and their RAM/sleep rules). Chord reading on 2 vCPU would be
+  slower than the PC; Spaces sleep after inactivity (first request wakes it, ~1 min).
+- Keep the PC as a fallback (app already tries home URL → internet); add a "cloud server" URL as a third option.
+- Demucs ("vocal removal" mode and vocals for lyrics) is the heaviest part — maybe keep that optional.
+Present the owner a short comparison (speed, limits, what stays on the PC) and wait for "go".
