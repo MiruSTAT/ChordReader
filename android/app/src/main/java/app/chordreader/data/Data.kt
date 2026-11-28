@@ -134,6 +134,10 @@ class Prefs(context: Context) {
     var showShapes: Boolean
         get() = sp.getBoolean("shapes", true)
         set(v) = sp.edit().putBoolean("shapes", v).apply()
+    /** Chord pictures: "guitar", "piano" or "both". */
+    var instrument: String
+        get() = sp.getString("instrument", "guitar") ?: "guitar"
+        set(v) = sp.edit().putString("instrument", v).apply()
     var textScale: Float
         get() = sp.getFloat("scale", 1.15f)
         set(v) = sp.edit().putFloat("scale", v).apply()

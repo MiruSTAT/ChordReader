@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -214,10 +216,28 @@ fun SongScreen(vm: MainViewModel, id: String) {
         }
     }
     val uniqueChords = remember(labels) { labels.filter { it != "N.C." }.distinct() }
+    // piano: chords as they sound (transpose only, no capo)
+    val soundFlats = soundKey?.let { Chords.usesFlats(it) } ?: false
+    val pianoLabels: List<String> = remember(analysis, m.edits, m.transpose, soundFlats, simple) {
+        List(analysis.beatChords.size) { i ->
+            Chords.render(m.edits[i] ?: analysis.beatChords[i], m.transpose, soundFlats, simple)
+        }
+    }
+    val pianoChords = remember(pianoLabels) { pianoLabels.filter { it != "N.C." }.distinct() }
 
-    val cur = beatIndexAt(analysis.beats, posMs / 1000.0)
+    // If the phone's player reports a different song length than the server measured
+    // (happens with some VBR/webm files), stretch the clock so the grid doesn't drift late in the song.
+    val timeScale = remember(holder.durationMs, analysis.duration) {
+        val phone = holder.durationMs / 1000.0
+        val server = analysis.duration
+        if (phone > 1 && server > 1 && kotlin.math.abs(phone - server) > 0.5 &&
+            kotlin.math.abs(phone - server) / server > 0.005 && kotlin.math.abs(phone - server) / server < 0.2
+        ) server / phone else 1.0
+    }
+    val cur = beatIndexAt(analysis.beats, posMs / 1000.0 * timeScale)
     val curBar = if (cur >= 0) barOfBeat[cur] else -1
     val nowLabel = if (cur >= 0) labels[cur] else "—"
+    val nowPiano = if (cur >= 0) pianoLabels[cur] else "—"
     var nextIdx = if (cur < 0) 0 else cur + 1
     if (cur >= 0) {
         while (nextIdx < labels.size && labels[nextIdx] == labels[cur]) nextIdx++
@@ -261,15 +281,22 @@ fun SongScreen(vm: MainViewModel, id: String) {
             }
         }
 
-        // ---------------- guitar shapes for every chord in the song
+        // ---------------- chord pictures (guitar and/or piano) for every chord in the song
         if (vm.showShapes && uniqueChords.isNotEmpty()) {
+            val inst = vm.instrument
             Spacer(Modifier.height(8.dp))
             LazyRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)
             ) {
-                items(uniqueChords) { c -> ChordDiagram(c, highlight = c == nowLabel) }
+                if (inst == "guitar" || inst == "both") {
+                    items(uniqueChords, key = { "g$it" }) { c -> ChordDiagram(c, highlight = c == nowLabel) }
+                }
+                if (inst == "piano" || inst == "both") {
+                    // piano ignores the capo: it shows the chords as they sound
+                    items(pianoChords, key = { "p$it" }) { c -> PianoDiagram(c, highlight = c == nowPiano) }
+                }
             }
         }
 
@@ -288,7 +315,7 @@ fun SongScreen(vm: MainViewModel, id: String) {
         ) {
             itemsIndexed(bars) { _, bar ->
                 BarRow(bar, labels, cur) { i ->
-                    if (editMode) editBeat = i else seekTo((analysis.beats[i] * 1000).toInt())
+                    if (editMode) editBeat = i else seekTo((analysis.beats[i] * 1000 / timeScale).toInt())
                 }
             }
         }
@@ -317,16 +344,16 @@ fun SongScreen(vm: MainViewModel, id: String) {
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { seekTo(posMs - 5000) }, modifier = Modifier.height(52.dp)) {
+                OutlinedButton(onClick = { seekTo(posMs - 5000) }, modifier = Modifier.heightIn(min = 52.dp)) {
                     Text("−5s", fontSize = 16.sp)
                 }
                 Spacer(Modifier.width(12.dp))
                 Button(onClick = { togglePlay() }, enabled = holder.prepared,
-                    modifier = Modifier.height(60.dp).width(140.dp)) {
+                    modifier = Modifier.heightIn(min = 60.dp).widthIn(min = 140.dp)) {
                     Text(if (playing) "Pause" else "Play", fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(12.dp))
-                OutlinedButton(onClick = { seekTo(posMs + 5000) }, modifier = Modifier.height(52.dp)) {
+                OutlinedButton(onClick = { seekTo(posMs + 5000) }, modifier = Modifier.heightIn(min = 52.dp)) {
                     Text("+5s", fontSize = 16.sp)
                 }
             }

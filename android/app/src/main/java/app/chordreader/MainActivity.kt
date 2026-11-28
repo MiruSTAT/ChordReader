@@ -9,6 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import app.chordreader.ui.ChordTheme
 import app.chordreader.ui.HomeScreen
+import app.chordreader.ui.LiveScreen
+import app.chordreader.ui.RecordScreen
 import app.chordreader.ui.SettingsScreen
 import app.chordreader.ui.SongScreen
 import app.chordreader.yt.OkDownloader
@@ -34,6 +36,8 @@ class MainActivity : ComponentActivity() {
                     is Screen.Home -> HomeScreen(vm)
                     is Screen.Settings -> SettingsScreen(vm)
                     is Screen.Song -> SongScreen(vm, s.id)
+                    is Screen.Record -> RecordScreen(vm)
+                    is Screen.Live -> LiveScreen(vm)
                 }
             }
         }

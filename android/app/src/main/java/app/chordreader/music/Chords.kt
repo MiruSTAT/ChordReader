@@ -71,4 +71,41 @@ object Chords {
     fun shiftKey(key: Key, shift: Int) = Key(mod12(key.tonic + shift), key.minor)
 
     fun keyName(key: Key): String = noteName(key.tonic, usesFlats(key)) + if (key.minor) "m" else ""
+
+    /** Notes of each chord type, in semitones above the root (used for the piano). */
+    private val INTERVALS: Map<String, IntArray> = mapOf(
+        "" to intArrayOf(0, 4, 7), "m" to intArrayOf(0, 3, 7), "5" to intArrayOf(0, 7),
+        "7" to intArrayOf(0, 4, 7, 10), "m7" to intArrayOf(0, 3, 7, 10), "maj7" to intArrayOf(0, 4, 7, 11),
+        "dim" to intArrayOf(0, 3, 6), "dim7" to intArrayOf(0, 3, 6, 9), "m7b5" to intArrayOf(0, 3, 6, 10),
+        "aug" to intArrayOf(0, 4, 8), "sus2" to intArrayOf(0, 2, 7), "sus4" to intArrayOf(0, 5, 7),
+        "7sus4" to intArrayOf(0, 5, 7, 10), "6" to intArrayOf(0, 4, 7, 9), "m6" to intArrayOf(0, 3, 7, 9),
+        "add9" to intArrayOf(0, 4, 7, 14), "madd9" to intArrayOf(0, 3, 7, 14),
+        "9" to intArrayOf(0, 4, 7, 10, 14), "maj9" to intArrayOf(0, 4, 7, 11, 14), "m9" to intArrayOf(0, 3, 7, 10, 14),
+        "11" to intArrayOf(0, 7, 10, 14, 17), "m11" to intArrayOf(0, 3, 7, 10, 17),
+        "13" to intArrayOf(0, 4, 10, 14, 21), "maj13" to intArrayOf(0, 4, 11, 14, 21), "m13" to intArrayOf(0, 3, 10, 14, 21),
+        "m(maj7)" to intArrayOf(0, 3, 7, 11)
+    )
+
+    /**
+     * Piano keys for a chord, as semitones from the C at the left of the keyboard (0..23).
+     * Root position, starting in the first octave; a slash bass is added below.
+     */
+    fun pianoKeys(label: String): List<Int>? {
+        val p = parse(label) ?: return null
+        val iv = INTERVALS[p.suffix] ?: INTERVALS[simplifySuffix(p.suffix)] ?: return null
+        val root = mod12(p.root)
+        val bass = p.bass?.let { mod12(it) }
+        // a bass note that is higher than the root: move the chord up one octave so the bass sits below it
+        val lift = if (bass != null && bass != root && bass > root) 12 else 0
+        val keys = iv.map { root + lift + it }.filter { it < 24 }.toMutableList()
+        if (bass != null && bass != root) keys.add(0, bass)
+        return keys.distinct()
+    }
+
+    /** Chord templates for live detection: name suffix -> pitch classes. */
+    val LIVE_TYPES: List<Pair<String, IntArray>> = listOf(
+        "" to intArrayOf(0, 4, 7), "m" to intArrayOf(0, 3, 7), "7" to intArrayOf(0, 4, 7, 10),
+        "m7" to intArrayOf(0, 3, 7, 10), "maj7" to intArrayOf(0, 4, 7, 11), "sus4" to intArrayOf(0, 5, 7),
+        "sus2" to intArrayOf(0, 2, 7), "dim" to intArrayOf(0, 3, 6), "aug" to intArrayOf(0, 4, 8)
+    )
 }

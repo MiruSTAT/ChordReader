@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,12 +105,12 @@ fun HomeScreen(vm: MainViewModel) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = { clipboard.getText()?.text?.let { link = it.trim() } },
-                        modifier = Modifier.height(52.dp)
+                        modifier = Modifier.heightIn(min = 52.dp)
                     ) { Text("Paste", fontSize = 17.sp) }
                     Button(
                         onClick = { vm.startYouTube(link) },
                         enabled = !vm.working,
-                        modifier = Modifier.weight(1f).height(52.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp)
                     ) { Text("Get chords", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -117,8 +119,25 @@ fun HomeScreen(vm: MainViewModel) {
                 OutlinedButton(
                     onClick = { picker.launch(arrayOf("audio/*", "video/*")) },
                     enabled = !vm.working,
-                    modifier = Modifier.fillMaxWidth().height(52.dp)
-                ) { Text("Choose a song or video from my phone", fontSize = 16.sp) }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) {
+                    Text("Choose a song or video from my phone", fontSize = 16.sp,
+                        textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 4.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { vm.screen = Screen.Record },
+                    enabled = !vm.working,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) { Text("🎙  Record with the microphone", fontSize = 16.sp, textAlign = TextAlign.Center) }
+            }
+        }
+
+        item {
+            Card(Modifier.clickable { vm.screen = Screen.Live }) {
+                Text("🎵  Tuner & live chords", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Label("Tune your instrument, or see chords and piano keys as you play. Works without the PC.")
             }
         }
 

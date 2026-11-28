@@ -32,6 +32,8 @@ sealed class Screen {
     object Home : Screen()
     object Settings : Screen()
     data class Song(val id: String) : Screen()
+    object Record : Screen()
+    object Live : Screen()
 }
 
 /** What the "working" card on the home screen shows. progress = null -> spinning bar. */
@@ -62,12 +64,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var textScale by mutableStateOf(prefs.textScale)
         private set
+    var instrument by mutableStateOf(prefs.instrument)
+        private set
 
     fun updateServerUrl(v: String) { serverUrl = v; prefs.serverUrl = v.trim() }
     fun updateMode(v: String) { mode = v; prefs.mode = v }
     fun updateSimple(v: Boolean) { simple = v; prefs.simple = v }
     fun updateShowShapes(v: Boolean) { showShapes = v; prefs.showShapes = v }
     fun updateTextScale(v: Float) { textScale = v; prefs.textScale = v }
+    fun updateInstrument(v: String) { instrument = v; prefs.instrument = v }
 
     private var job: Job? = null
     val busy: Boolean get() = job?.isActive == true
@@ -119,6 +124,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             out to title
         }
+    }
+
+    /** A finished microphone recording -> new song. The temp file is moved into the song folder. */
+    fun startRecording(rec: File, title: String) {
+        runNewSong("recording") { dir ->
+            val out = File(dir, "audio.m4a")
+            if (!rec.renameTo(out)) { rec.copyTo(out, overwrite = true); rec.delete() }
+            out to title
+        }
+        screen = Screen.Home
     }
 
     private fun runNewSong(source: String, getAudio: suspend (File) -> Pair<File, String>) {

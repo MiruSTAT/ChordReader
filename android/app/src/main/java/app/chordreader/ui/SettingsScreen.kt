@@ -1,5 +1,6 @@
 package app.chordreader.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,6 +8,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -55,7 +58,10 @@ fun SettingsScreen(vm: MainViewModel) {
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = { vm.testServer() }) { Text("Test connection", fontSize = 16.sp) }
+            OutlinedButton(
+                onClick = { vm.testServer() },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) { Text("Test connection", fontSize = 16.sp) }
             vm.serverCheck?.let {
                 Spacer(Modifier.height(4.dp))
                 Text(it, fontSize = 15.sp)
@@ -82,20 +88,20 @@ fun SettingsScreen(vm: MainViewModel) {
         Card {
             Toggle("Simple chords", "Show easy chord names (e.g. G instead of G9/B)", vm.simple) { vm.updateSimple(it) }
             Spacer(Modifier.height(10.dp))
-            Toggle("Guitar chord shapes", "Show finger diagrams under the current chord", vm.showShapes) { vm.updateShowShapes(it) }
+            Toggle("Chord pictures", "Show how to play each chord above the grid", vm.showShapes) { vm.updateShowShapes(it) }
+            if (vm.showShapes) {
+                Spacer(Modifier.height(6.dp))
+                listOf("guitar" to "Guitar", "piano" to "Piano", "both" to "Both").forEach { (v, name) ->
+                    Choice(selected = vm.instrument == v, title = name, desc = null) { vm.updateInstrument(v) }
+                }
+            }
         }
 
         Card {
             Text("Text size", fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Normal" to 1.0f, "Large" to 1.15f, "Extra large" to 1.3f).forEach { (name, v) ->
-                    if (vm.textScale == v) {
-                        Button(onClick = { vm.updateTextScale(v) }) { Text(name) }
-                    } else {
-                        OutlinedButton(onClick = { vm.updateTextScale(v) }) { Text(name) }
-                    }
-                }
+            listOf("Normal" to 1.0f, "Large" to 1.15f, "Extra large" to 1.3f).forEach { (name, v) ->
+                Choice(selected = vm.textScale == v, title = name, desc = null) { vm.updateTextScale(v) }
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -103,12 +109,17 @@ fun SettingsScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun Choice(selected: Boolean, title: String, desc: String, onClick: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+private fun Choice(selected: Boolean, title: String, desc: String?, onClick: () -> Unit) {
+    // whole row is the tap target; even spacing whether or not there is a description
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 4.dp)
+    ) {
         RadioButton(selected = selected, onClick = onClick)
+        Spacer(Modifier.width(4.dp))
         Column(Modifier.weight(1f)) {
-            TextButton(onClick = onClick) { Text(title, fontSize = 17.sp, color = Ink) }
-            Label(desc, Modifier.padding(start = 12.dp))
+            Text(title, fontSize = 17.sp, color = Ink)
+            if (desc != null) Label(desc)
         }
     }
 }

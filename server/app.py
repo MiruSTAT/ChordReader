@@ -1,5 +1,5 @@
 """
-Chord Reader server (runs on Hugging Face Spaces, free CPU).
+Chord Reader server (runs on your own PC).
 
 API
   GET  /health                  -> {"ok": true}
@@ -24,7 +24,8 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 
 import analysis
 
-CACHE_DIR = os.environ.get("CR_CACHE", os.path.join(tempfile.gettempdir(), "cr_cache"))
+# Results are kept next to the server (server/cache/) so you can open them on the PC.
+CACHE_DIR = os.environ.get("CR_CACHE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache"))
 os.makedirs(CACHE_DIR, exist_ok=True)
 MAX_UPLOAD = 200 * 1024 * 1024          # 200 MB
 MAX_SECONDS = 15 * 60                   # 15-minute songs max
@@ -91,7 +92,7 @@ async def analyze(file: UploadFile = File(...), mode: str = Form("standard")):
             out.write(chunk)
 
     job_id = uuid.uuid4().hex[:12]
-    cache_file = os.path.join(CACHE_DIR, f"{h.hexdigest()}_{mode}_v1.json")
+    cache_file = os.path.join(CACHE_DIR, f"{h.hexdigest()}_{mode}_v2.json")
     if os.path.exists(cache_file):                 # same song analysed before: instant
         with open(cache_file) as f:
             jobs[job_id] = {"status": "done", "progress": 100, "message": "Done (cached)",

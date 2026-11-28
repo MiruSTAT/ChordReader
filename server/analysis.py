@@ -111,6 +111,53 @@ def track_beats(wav_path, duration):
     return beats, beats[::4], "librosa"
 
 
+def complete_beats(beats, duration):
+    """Make the beat grid cover the WHOLE song.
+
+    Why: each beat gets one chord. Beat trackers often stop early in fades/quiet
+    outros (or skip a quiet bridge), so the last beat would stretch to the end
+    of the song and every chord change after it was lost. We fill gaps at the
+    song's normal beat spacing and carry the beats on to the start/end.
+    """
+    beats = np.unique(np.asarray(beats, dtype=float))
+    beats = beats[(beats >= 0) & (beats < duration)]
+    if len(beats) < 2:
+        return beats
+    gap = float(np.median(np.diff(beats)))
+    if gap <= 0:
+        return beats
+    out = []
+    t = beats[0] - gap                                   # intro before the first beat
+    while t > 0.05:
+        out.append(t)
+        t -= gap
+    out = out[::-1]
+    for a, b in zip(beats[:-1], beats[1:]):              # holes in the middle
+        out.append(a)
+        n = int(round((b - a) / gap)) - 1
+        if (b - a) > 1.5 * gap and n > 0:
+            out.extend(a + (b - a) * k / (n + 1) for k in range(1, n + 1))
+    out.append(beats[-1])
+    t = beats[-1] + gap                                  # outro after the last beat
+    while t < duration - 0.25 * gap:
+        out.append(t)
+        t += gap
+    return np.asarray(out, dtype=float)
+
+
+def complete_bar_starts(starts, n_beats, per_bar):
+    """Continue the bar lines (every per_bar beats) through added/filled beats."""
+    starts = sorted(set(int(s) for s in starts if 0 <= s < n_beats))
+    if not starts:
+        return list(range(0, n_beats, per_bar))
+    out = list(range(starts[0] % per_bar, starts[0], per_bar))
+    for a, b in zip(starts, starts[1:] + [n_beats]):
+        out.append(a)
+        if b - a > per_bar + per_bar // 2:               # long gap = filled beats
+            out.extend(range(a + per_bar, b - per_bar // 2, per_bar))
+    return sorted(set(out))
+
+
 # ---------------------------------------------------------------- 4. chords
 def recognise_chords(wav_path):
     from lv_chordia.chord_recognition import chord_recognition
@@ -228,6 +275,8 @@ def analyse(media_path, mode="standard", progress=lambda p, m: None):
 
     progress(50, "Finding the beats")
     beats, downbeats, beat_engine = track_beats(mono, duration)
+    tracked = len(beats)
+    beats = complete_beats(beats, duration)
 
     progress(60, "Reading the chords")
     raw = recognise_chords(chord_src)
@@ -251,6 +300,7 @@ def analyse(media_path, mode="standard", progress=lambda p, m: None):
     beats_per_bar = int(np.median(gaps)) if len(gaps) else 4
     if beats_per_bar not in (2, 3, 4, 6):
         beats_per_bar = 4
+    bar_starts = complete_bar_starts(bar_starts, len(beats), beats_per_bar)
 
     bpm = float(60.0 / np.median(np.diff(beats))) if len(beats) > 1 else 0.0
 
@@ -264,7 +314,7 @@ def analyse(media_path, mode="standard", progress=lambda p, m: None):
 
     progress(100, "Done")
     return {
-        "version": 1,
+        "version": 2,
         "duration": round(duration, 3),
         "key": key,
         "bpm": round(bpm, 1),
@@ -275,6 +325,8 @@ def analyse(media_path, mode="standard", progress=lambda p, m: None):
         "segments": segments,
         "mode": used_mode,
         "beat_engine": beat_engine,
+        "beats_tracked": tracked,                       # before filling (for checking)
+        "beats_added": len(beats) - tracked,
         "raw": [{"start": round(r["start_time"], 3), "end": round(r["end_time"], 3),
                  "chord": display(parse_label(r["chord"]), flats)} for r in raw],
     }
