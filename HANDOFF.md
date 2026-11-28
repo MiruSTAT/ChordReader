@@ -1,7 +1,32 @@
 # Chord Reader — HANDOFF (for the next chat / AI)
 
 Last updated: 2026-11-29 (v1.0.11 export pushed, see section 16). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
-Read this first, then continue with **"Next updates"** at the bottom.
+Read this first, then do **"NEXT CHAT — TO DO"** right below (details are in the numbered sections).
+
+## ★ NEXT CHAT — TO DO (owner asked 2026-11-29: "complete the rest in the next chat")
+Owner rules: short summary first, wait for "go" on big changes; concise replies. The owner already said
+these should be done, so one short summary of the whole list + "go" is enough. Push to GitHub (CI builds the
+APK), then copy changed files to `C:\Users\USER\Desktop\ChordReader` (device_commit_files) and check md5.
+1. **First ask for test results** of v1.0.8–v1.0.11 (sections 14–16): database lyrics on the song that was
+   wrong, progress bar, Large/Extra-large text, full screen (landscape too), export PDF/picture/Word on a
+   Thai song. Fix anything broken before new work.
+2. **J. Lyrics AI via Groq** (section 13 J) — server only. Owner needs a free key from console.groq.com;
+   `start_server.bat` asks once → `server/config.json` `groq_key`. `lyrics.ai_available()` must return True
+   when the key is set (app greys the AI button from `/health` `lyrics_ai`). Order: Groq → local Whisper →
+   friendly error. 429 → "Groq limit reached, try in a few minutes". App Settings "Lyrics AI model" →
+   Groq large-v3 / turbo (pref `lyrics_model`; server maps it).
+3. **Word timings → exact chord placement**: Groq `timestamp_granularities[]=word`; save `words` per line in
+   lyrics.json (`LyricLine.words` = list of {start,end,text}); `buildSongbook` uses real word times when
+   present, else the current letter-spread estimate. Exports use the same rows automatically.
+4. **[Verse]/[Chorus] labels** in the Songbook (and exports): find repeated lyric lines/blocks (normalised
+   text similarity) → the most repeated block = Chorus, others Verse 1/2…, Bridge for a one-off block late in
+   the song. Keep [Intro]/[Instrumental]/[Outro]. Let the owner rename a label by tapping it (save in lyrics.json).
+5. **K. Move more of the server online — RESEARCH ONLY, then ask.** Check current free limits from real
+   sources (Hugging Face Spaces Gradio/CPU basic, others), compare speed/limits/what stays on the PC,
+   present a short table, wait for "go".
+6. **E. API for other apps** (section 11 E) — needs yt-dlp + Deno on the PC (owner installs; give exact
+   winget commands). Do after K is decided, because the API might live in the cloud instead.
+
 
 ---
 
