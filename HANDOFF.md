@@ -1,6 +1,6 @@
 # Chord Reader — HANDOFF (for the next chat / AI)
 
-Last updated: 2026-11-29 (v1.0.9 full screen pushed, see section 15). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
+Last updated: 2026-11-29 (v1.0.10 export pushed, see section 16). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
 Read this first, then continue with **"Next updates"** at the bottom.
 
 ---
@@ -303,3 +303,16 @@ Full screen hides header, big NOW/NEXT, chord pictures, database bar and player 
 (NOW → NEXT, Play/Pause, ✕ Exit) + the tabs + the pane. System bars hidden (WindowInsetsControllerCompat,
 swipe shows them briefly), `keepScreenOn` while full, `BackHandler` leaves full screen first.
 Landscape already works (activity handles orientation in configChanges, no orientation lock).
+
+## 16. v1.0.10 pushed 2026-11-29 — Export (PDF / picture / Word) — NOT yet tested on the owner's phone
+More options → "Export: PDF / picture / Word" dialog: format radio, "Include chord pictures" switch
+(default = Settings chord pictures; instrument = Settings guitar/piano/both). Made on the phone, then the
+Share menu opens (FileProvider `${applicationId}.files`, `res/xml/file_paths.xml` → cache/exports/).
+- `export/ExportModel.kt`: `ExportSong` + `Part` (Label / Words / Chords / Bars), pure Kotlin.
+  `SongScreen.exportParts()`: songbook rows if lyrics, else chord chart (bars, chord where it changes).
+  Chords exactly as on screen (transpose, capo, simple).
+- `export/Exporter.kt`: A4 595×842 pt layout of blocks drawn with Android Canvas → PDF (PdfDocument),
+  PNG (one image per page, 2×), footer "title · page n / N". Guitar/piano pictures redrawn on Canvas.
+- `export/DocxWriter.kt`: hand-written .docx zip. Lyrics lines = borderless one-row tables (chord over word per
+  cell, noWrap) because Courier alignment broke for Thai (Thai glyphs narrower). Chord chart = Courier text.
+  Chord pictures = one embedded PNG. Tested on a PC with kotlinc (from GitHub releases) + LibreOffice render.

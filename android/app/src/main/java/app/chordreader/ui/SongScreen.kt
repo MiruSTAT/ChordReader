@@ -54,6 +54,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import app.chordreader.export.ExportSong
+import app.chordreader.export.Exporter
+import app.chordreader.export.Part
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -183,6 +191,7 @@ fun SongScreen(vm: MainViewModel, id: String) {
     var view by remember(id) { mutableStateOf(if (lyrics != null) "book" else "chords") }
     var editLine by remember { mutableStateOf<Int?>(null) }
     var searchDialog by remember { mutableStateOf(false) }
+    var exportOpen by remember { mutableStateOf(false) }
     // chord pictures: hidden automatically on the lyrics tabs when the screen is short / text is big
     var picsChoice by remember(id) { mutableStateOf<Boolean?>(null) }
     val screenH = LocalConfiguration.current.screenHeightDp
@@ -510,6 +519,9 @@ fun SongScreen(vm: MainViewModel, id: String) {
                         Text(if (other == "vocal_removal") "Read again with vocal removal" else "Read again in standard mode")
                     }
                     Label("Read with: " + if (analysis.mode == "standard") "standard" else "vocal removal")
+                    Button(onClick = { exportOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Export: PDF / picture / Word")
+                    }
                     if (lyrics != null) {
                         Label("Get the lyrics again:")
                         OutlinedButton(onClick = { searchDialog = true }, enabled = !lyricsWorking(vm),
@@ -521,6 +533,76 @@ fun SongScreen(vm: MainViewModel, id: String) {
                 }
             }
         }
+    }
+
+    // ---------------- export (made on the phone, then the Share menu opens)
+    if (exportOpen) {
+        val ctx = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var format by remember { mutableStateOf("pdf") }
+        var pics by remember { mutableStateOf(vm.showShapes) }
+        var busy by remember { mutableStateOf(false) }
+        var err by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { if (!busy) exportOpen = false },
+            title = { Text("Export") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Label(if (lyrics != null) "Songbook: chords above the words." else "Chord chart (no lyrics yet).")
+                    Spacer(Modifier.height(6.dp))
+                    listOf("pdf" to "PDF (A4, for printing)", "png" to "Picture (one image per page)",
+                        "docx" to "Word (.docx, you can edit it)").forEach { (v, name) ->
+                        Row(Modifier.fillMaxWidth().clickable { format = v }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.RadioButton(selected = format == v, onClick = { format = v })
+                            Text(name, fontSize = 16.sp)
+                        }
+                    }
+                    SwitchRow("Include chord pictures", pics) { pics = it }
+                    if (pics) Label("Uses your Settings choice: " + vm.instrument)
+                    if (busy) { Spacer(Modifier.height(8.dp)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                    err?.let { Text(it, color = ErrorRed, fontSize = 14.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true; err = null
+                    val song = ExportSong(
+                        title = m.title,
+                        info = buildString {
+                            append("Key $keyText · ${analysis.bpm.toInt()} BPM")
+                            if (m.capo > 0) append(" · Capo ${m.capo}")
+                            if (m.transpose != 0) append(" · Transpose ${if (m.transpose > 0) "+" else ""}${m.transpose}")
+                        },
+                        parts = exportParts(lyrics, analysis, labels, bars),
+                        guitar = uniqueChords, piano = pianoChords,
+                    )
+                    val inst = vm.instrument
+                    scope.launch {
+                        try {
+                            val files = withContext(Dispatchers.IO) {
+                                when (format) {
+                                    "png" -> Exporter.png(ctx, song, pics, inst)
+                                    "docx" -> Exporter.docx(ctx, song, pics, inst)
+                                    else -> Exporter.pdf(ctx, song, pics, inst)
+                                }
+                            }
+                            Exporter.share(ctx, files, when (format) {
+                                "png" -> "image/png"
+                                "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                                else -> "application/pdf"
+                            })
+                            exportOpen = false
+                        } catch (e: Throwable) {
+                            err = "Couldn't make the file: ${e.message ?: e.javaClass.simpleName}"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text("Export & share", fontSize = 17.sp) }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { exportOpen = false }) { Text("Cancel") } }
+        )
     }
 
     // ---------------- search the lyrics database with a name the user can change
@@ -815,4 +897,20 @@ private fun FullScreenIcon() {
         l(0f, w, k, w); l(0f, w, 0f, w - k)
         l(w, w, w - k, w); l(w, w, w, w - k)
     }
+}
+
+/** What to export: the songbook when there are lyrics, else the chord chart (as shown on screen). */
+private fun exportParts(lyrics: Lyrics?, a: Analysis, labels: List<String>, bars: List<BarLine>): List<Part> {
+    if (lyrics != null && lyrics.lines.isNotEmpty()) {
+        return buildSongbook(lyrics, a.beats, labels, a.duration).flatMap { r ->
+            if (r.line < 0) listOf(Part.Label(r.label), Part.Chords(r.words.map { it.chord }))
+            else listOf(Part.Words(r.words.map { it.chord to it.word }))
+        }
+    }
+    return listOf(Part.Bars(bars.map { b ->
+        b.cells.mapIndexed { k, i ->
+            if (i < 0 || i >= labels.size) null
+            else if (i == 0 || k == 0 || labels[i - 1] != labels[i]) labels[i] else ""
+        }
+    }))
 }
