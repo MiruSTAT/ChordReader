@@ -4,7 +4,7 @@ Everything is free. About 30 minutes the first time, mostly waiting.
 
 ```
 android/   → the phone app (GitHub builds it into an APK for you)
-server/    → the chord-reading server (runs on Hugging Face)
+server/    → the chord-reading server (runs on your PC)
 .github/   → the instructions GitHub uses to build the APK
 ```
 
