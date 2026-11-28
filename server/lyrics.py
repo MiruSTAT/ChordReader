@@ -4,6 +4,10 @@ Lyrics with timings (like YouTube's auto-subtitles).
   source="auto": 1) LRCLIB (free lyrics database with synced lines) -> exact words
                  2) if the song isn't there: AI (Whisper) listens to the singing
   source="ai":   AI only
+  source="db":   lyrics database only (never the AI)
+
+The database match must have a similar TITLE (not only a similar length):
+before 2026-11-29 any song of the same length could win, so wrong lyrics came back.
 
 AI = Whisper (faster-whisper on the CPU, int8) run on the Demucs VOCALS stem,
 because music under the voice makes Whisper hear wrong words or invent lines.
@@ -13,6 +17,9 @@ import json
 import os
 import re
 import tempfile
+import time
+import unicodedata
+from difflib import SequenceMatcher
 import urllib.parse
 import urllib.request
 
@@ -75,9 +82,36 @@ def parse_lrc(text, duration):
     return [l for l in lines if l["text"]]
 
 
+def norm(t):
+    """Lower case, no accents/punctuation/spaces -> compares Thai and English the same way."""
+    t = unicodedata.normalize("NFKC", t or "").lower()
+    return "".join(ch for ch in t if ch.isalnum() or unicodedata.category(ch).startswith("M"))
+
+
+def title_score(query, parts, track, artist):
+    """0..1: how well a database result's name matches the YouTube title."""
+    q, tr, ar = norm(query), norm(track), norm(artist)
+    if not tr or not q:
+        return 0.0
+    cands = [norm(p) for p in parts if norm(p)] + [q]
+    s = max(SequenceMatcher(None, tr, c).ratio() for c in cands)
+    s = max(s, SequenceMatcher(None, ar + tr, q).ratio(), SequenceMatcher(None, tr + ar, q).ratio())
+    for c in cands:
+        if len(tr) >= 2 and tr in c:
+            rest = len(c) - (len(ar) if ar and ar in c else 0)
+            s = max(s, min(1.0, len(tr) / max(1, rest)))  # share of the title the name covers
+    if ar and len(ar) >= 2 and ar in q:
+        s += 0.1                                          # artist also in the title
+    return min(s, 1.1)
+
+
+MIN_SCORE = 0.75
+
+
 def from_lrclib(title, duration):
-    """Best synced match whose length is within 4 s of the song. None if not found."""
+    """Best synced match: similar title AND length within 4 s. None if not found."""
     query, pairs = guesses(title)
+    parts = [p for pr in pairs for p in pr]
     found = []
     try:
         for artist, track in pairs:
@@ -86,20 +120,26 @@ def from_lrclib(title, duration):
             found += _get("search", {"q": query})
     except Exception as e:
         print("LRCLIB lookup failed:", e)
-    best, best_diff = None, 1e9
+    best, best_key = None, None
     for r in found:
         if not r.get("syncedLyrics") or r.get("instrumental"):
             continue
         diff = abs(float(r.get("duration") or 0) - duration) if duration > 0 else 0
-        if diff <= 4 and diff < best_diff:
-            best, best_diff = r, diff
+        if diff > 4:
+            continue
+        score = title_score(query, parts, r.get("trackName", ""), r.get("artistName", ""))
+        if score < MIN_SCORE:
+            continue
+        key = (round(score, 2), -diff)
+        if best_key is None or key > best_key:
+            best, best_key = r, key
     if not best:
         return None
     lines = parse_lrc(best["syncedLyrics"], duration)
     if not lines:
         return None
-    return {"source": "lrclib", "language": "", "lines": lines,
-            "match": f'{best.get("artistName", "")} - {best.get("trackName", "")}'}
+    return {"source": "lrclib", "language": "", "lines": lines, "score": best_key[0],
+            "match": f'{best.get("artistName", "")} - {best.get("trackName", "")}'.strip(" -")}
 
 
 # ---------------------------------------------------------------- Whisper
@@ -111,6 +151,29 @@ def model_path(name):
     except Exception:
         raise LyricsError(f"The lyrics AI ({name}) isn't downloaded on your PC yet. "
                           "Double-click download_lyrics_ai.bat in the server folder (one time), then try again.")
+
+
+_ai_check = {"t": 0.0, "ok": False}
+
+
+def ai_available():
+    """True when faster-whisper is installed and a model is downloaded (checked at most once a minute)."""
+    if time.time() - _ai_check["t"] < 60:
+        return _ai_check["ok"]
+    ok = False
+    try:
+        from faster_whisper.utils import download_model
+        for name in MODELS:
+            try:
+                download_model(name, local_files_only=True)
+                ok = True
+                break
+            except Exception:
+                pass
+    except Exception:
+        pass
+    _ai_check.update(t=time.time(), ok=ok)
+    return ok
 
 
 def from_whisper(media_path, duration, model_name, progress):
@@ -171,6 +234,9 @@ def get_lyrics(media_path, title, duration, source, model_name, progress=lambda 
         if r:
             progress(100, "Done")
             return r
+        if source == "db":
+            raise LyricsError("This song wasn't found in the lyrics database. Try \"Search again\" with the "
+                              "song name (and singer), or let the AI listen to the singing.")
     r = from_whisper(media_path, duration, model_name, progress)
     if not r["lines"]:
         raise LyricsError("The AI didn't hear any singing in this song.")

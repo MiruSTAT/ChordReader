@@ -1,6 +1,6 @@
 # Chord Reader — HANDOFF (for the next chat / AI)
 
-Last updated: 2026-11-29 (Batch 1 pushed, see section 12). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
+Last updated: 2026-11-29 (v1.0.8 G/H/I pushed, see section 14). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
 Read this first, then continue with **"Next updates"** at the bottom.
 
 ---
@@ -198,7 +198,7 @@ Compile was not checked locally: if CI fails, read the `::error::` lines.
   (would need section detection). Whisper word timestamps could make placement exact later.
 - Batch 2 (**E**, API) not started. A is done.
 
-## 13. NEXT BUILD PLAN (v1.0.8) — owner feedback 2026-11-29, NOT started
+## 13. Build plan v1.0.8 (G, H, I) — DONE, see section 14
 Owner rule still applies: short summary, wait for "go". Owner already asked for these, so the summary can be brief.
 
 ### G. Text-size layout bug (owner found it)
@@ -272,3 +272,27 @@ with real sources before proposing):
 - Keep the PC as a fallback (app already tries home URL → internet); add a "cloud server" URL as a third option.
 - Demucs ("vocal removal" mode and vocals for lyrics) is the heaviest part — maybe keep that optional.
 Present the owner a short comparison (speed, limits, what stays on the PC) and wait for "go".
+
+## 14. v1.0.8 pushed 2026-11-29 (G, H, I) — NOT yet tested on the owner's phone/PC
+Owner must restart `start_server.bat` (server changed) and install the new APK.
+- **H server** `lyrics.py`: `title_score()` (NFKC, lower, letters/digits only → works for Thai) = best of
+  SequenceMatcher(track vs title parts) and "share of the title the track name covers" (artist removed),
+  +0.1 if the artist is in the title. Needs score ≥ 0.75 AND duration ≤ 4 s, else None. Tested with fake
+  results: right Thai/English songs found, same-length wrong songs and partial names rejected.
+  `source=db` = database only (no file upload needed; cache key = sha256(title|round(duration)),
+  `<key>_lyrics_db_v2.json`); not found → friendly LyricsError. AI cache now `_v2`.
+  `GET /health` has `lyrics_ai` (faster-whisper + a downloaded model; checked once a minute).
+  When Groq (J) is added, `ai_available()` must also return True if `groq_key` is set.
+- **H app**: Settings lyrics source removed (pref `lyrics_source` gone), "Lyrics AI model" kept.
+  `vm.getLyrics(id, "db"|"ai", query?)`, `vm.checkLyricsAi()` (on song open) → `vm.lyricsAi`.
+  No-lyrics card: "Find in lyrics database" / "AI listens to the singing" (disabled + note when lyrics_ai=false)
+  / "Search the database with another name" (dialog, editable name). `Lyrics.match` saved in lyrics.json;
+  `LyricsSourceBar`: "From database: Artist - Track" + "Wrong song? Let the AI listen instead" + "Search again".
+  More options: same two choices.
+- **I**: `LyricsStatusBar` under NOW/NEXT in every tab (step + % + Cancel, error + OK, "Lyrics ready ✓" 5 s);
+  on success the screen switches to Songbook (`vm.lyricsReady`). Old lyrics stay visible while working.
+  Never automatic: only the buttons start a lookup.
+- **G**: no-lyrics card scrolls, buttons first. Options panel = max 40% of screen height (was fixed 260 dp).
+  Record screen scrolls (Home = LazyColumn, Live/Settings already scrolled). Chord pictures hide automatically
+  on Lyrics/Songbook tabs when text size > Normal or screen < 700 dp; "Show chord pictures" switch in
+  More options overrides it for that song.

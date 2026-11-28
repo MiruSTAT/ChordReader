@@ -73,8 +73,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var remoteCode by mutableStateOf(prefs.remoteCode)
         private set
-    var lyricsSource by mutableStateOf(prefs.lyricsSource)
-        private set
     var lyricsModel by mutableStateOf(prefs.lyricsModel)
         private set
     var quietParts by mutableStateOf(prefs.quietParts)
@@ -95,7 +93,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val c = v.trim().lowercase()
         remoteCode = c; prefs.remoteCode = c; tunnelUrl = null
     }
-    fun updateLyricsSource(v: String) { lyricsSource = v; prefs.lyricsSource = v }
     fun updateLyricsModel(v: String) { lyricsModel = v; prefs.lyricsModel = v }
     fun updateQuietParts(v: Boolean) { quietParts = v; prefs.quietParts = v }
     fun updateLiveSensitivity(v: String) { liveSensitivity = v; prefs.liveSensitivity = v }
@@ -352,26 +349,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var lyricsJob: Job? = null
 
-    fun getLyrics(id: String) {
+    /** Song id whose lyrics just arrived ("Lyrics ready ✓"); the song screen clears it. */
+    var lyricsReady by mutableStateOf<String?>(null)
+    /** Is the lyrics AI ready on the PC? null = not known yet. */
+    var lyricsAi by mutableStateOf<Boolean?>(null)
+        private set
+
+    /** Ask the PC (quietly, in the background) whether its lyrics AI can run. */
+    fun checkLyricsAi() {
+        if (!hasServer) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val v = findServer()?.first?.lyricsAi()
+            if (v != null) withContext(Dispatchers.Main) { lyricsAi = v }
+        }
+    }
+
+    /**
+     * Only runs when the user presses a button (no automatic lookup).
+     * source = "db" (lyrics database, fast) or "ai" (AI listens to the singing, slow).
+     * query = name to search the database with (default: the song title).
+     */
+    fun getLyrics(id: String, source: String, query: String? = null) {
         if (lyricsJob?.isActive == true) return
         val meta = store.readMeta(id) ?: return
         val analysisDur = store.readAnalysis(id)?.duration ?: 0.0
+        lyricsReady = null
         if (!hasServer) {
             lyricsTaskSong = id
             lyricsTask = TaskUi("", null, "Add your server address in Settings first.")
             return
         }
-        val src = lyricsSource
+        val src = if (source == "ai") "ai" else "db"
+        val title = query?.trim()?.ifEmpty { null } ?: meta.title
         val model = lyricsModel
         lyricsTaskSong = id
-        lyricsTask = TaskUi("Starting…", null)
+        lyricsTask = TaskUi(if (src == "db") "Looking in the lyrics database…" else "Starting the lyrics AI…", null)
         fun lstep(t: String, p: Float?) = main.post { if (lyricsJob?.isActive == true) lyricsTask = TaskUi(t, p) }
         lyricsJob = viewModelScope.launch {
             try {
-                val l = withContext(Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     val api = connect { lstep(it, null) }
-                    lstep("Uploading the song…", null)
-                    val jobId = api.submitLyrics(File(store.dir(id), meta.audio), meta.title, analysisDur, src, model)
+                    val file = if (src == "ai") File(store.dir(id), meta.audio) else null
+                    if (file != null) lstep("Uploading the song…", null)
+                    val jobId = api.submitLyrics(file, title, analysisDur, src, model)
                     val r = waitForJob(api, jobId) { msg, p -> lstep(msg, p) }
                     val a = r.getJSONArray("lines")
                     val lines = List(a.length()) { i ->
@@ -379,10 +399,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         LyricLine(o.optDouble("start"), o.optDouble("end"), o.optString("text"))
                     }.filter { it.text.isNotBlank() }
                     if (lines.isEmpty()) throw IOException("No lyrics were found in this song.")
-                    Lyrics(r.optString("source"), r.optString("language"), lines).also { store.writeLyrics(id, it) }
+                    Lyrics(r.optString("source"), r.optString("language"), lines, r.optString("match"))
+                        .also { store.writeLyrics(id, it) }
                 }
                 lyricsVersion++
                 lyricsTask = null
+                lyricsReady = id
             } catch (e: CancellationException) {
                 lyricsTask = null
                 throw e

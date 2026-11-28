@@ -94,17 +94,29 @@ class ServerApi(baseUrl: String, rawCode: String = "") {
         }
     }
 
-    /** source = "auto" (lyrics database, then AI) or "ai"; model = whisper model name. */
-    fun submitLyrics(file: File, title: String, duration: Double, source: String, model: String): String {
-        val body = MultipartBody.Builder()
+    /** Can the PC's lyrics AI run? null = server too old to say / didn't answer. */
+    fun lyricsAi(): Boolean? = try {
+        quick.newCall(Request.Builder().url("$base/health").build()).execute().use { r ->
+            val o = JSONObject(r.body?.string() ?: "")
+            if (r.isSuccessful && o.has("lyrics_ai")) o.optBoolean("lyrics_ai") else null
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * source = "db" (lyrics database only: no upload, just title + length) or "ai" (AI listens to the song).
+     * model = whisper model name.
+     */
+    fun submitLyrics(file: File?, title: String, duration: Double, source: String, model: String): String {
+        val b = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("title", title)
             .addFormDataPart("duration", duration.toString())
             .addFormDataPart("source", source)
             .addFormDataPart("model", model)
-            .addFormDataPart("file", file.name, file.asRequestBody("application/octet-stream".toMediaType()))
-            .build()
-        client.newCall(Request.Builder().url("$base/lyrics").post(body).build()).execute().use { r ->
+        if (file != null) b.addFormDataPart("file", file.name, file.asRequestBody("application/octet-stream".toMediaType()))
+        client.newCall(Request.Builder().url("$base/lyrics").post(b.build()).build()).execute().use { r ->
             val text = r.body?.string() ?: ""
             if (!r.isSuccessful) throw IOException(errorText(r.code, text))
             return JSONObject(text).getString("job_id")

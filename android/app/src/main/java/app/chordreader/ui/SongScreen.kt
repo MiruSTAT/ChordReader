@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -172,6 +175,22 @@ fun SongScreen(vm: MainViewModel, id: String) {
     // what the middle of the screen shows: "chords" (grid), "lyrics", or "book" (chords above the words)
     var view by remember(id) { mutableStateOf(if (lyrics != null) "book" else "chords") }
     var editLine by remember { mutableStateOf<Int?>(null) }
+    var searchDialog by remember { mutableStateOf(false) }
+    // chord pictures: hidden automatically on the lyrics tabs when the screen is short / text is big
+    var picsChoice by remember(id) { mutableStateOf<Boolean?>(null) }
+    val screenH = LocalConfiguration.current.screenHeightDp
+    val shortScreen = screenH < 700 || vm.textScale > 1.0f
+    val showPics = picsChoice ?: (vm.showShapes && !(view != "chords" && shortScreen))
+
+    LaunchedEffect(id) { vm.checkLyricsAi() }
+    // lyrics just arrived: show them as a songbook
+    LaunchedEffect(vm.lyricsReady) {
+        if (vm.lyricsReady == id) {
+            view = "book"
+            delay(5000)
+            if (vm.lyricsReady == id) vm.lyricsReady = null
+        }
+    }
 
     // Ask the player for the time 25x per second -> chord grid follows the music
     LaunchedEffect(holder) {
@@ -295,8 +314,11 @@ fun SongScreen(vm: MainViewModel, id: String) {
             }
         }
 
+        // ---------------- lyrics progress / result, visible in every tab
+        LyricsStatusBar(vm, id)
+
         // ---------------- chord pictures (guitar and/or piano) for every chord in the song
-        if (vm.showShapes && uniqueChords.isNotEmpty()) {
+        if (showPics && uniqueChords.isNotEmpty()) {
             val inst = vm.instrument
             Spacer(Modifier.height(8.dp))
             LazyRow(
@@ -347,8 +369,10 @@ fun SongScreen(vm: MainViewModel, id: String) {
         }
 
         // ---------------- lyrics (current line highlighted, tap a line to edit / jump)
-        val lyricsBusy = vm.lyricsTaskSong == id && vm.lyricsTask != null
-        if (view == "book" && lyrics != null && !lyricsBusy) {
+        if (view != "chords" && lyrics != null) {
+            LyricsSourceBar(vm, lyrics, onAi = { vm.getLyrics(id, "ai") }, onSearch = { searchDialog = true })
+        }
+        if (view == "book" && lyrics != null) {
             SongbookPane(
                 lyrics = lyrics, beats = analysis.beats, labels = labels, duration = analysis.duration,
                 tSong = posMs / 1000.0 * timeScale, follow = follow, onTapLine = { editLine = it },
@@ -357,7 +381,7 @@ fun SongScreen(vm: MainViewModel, id: String) {
         } else if (view != "chords") {
             LyricsPane(
                 vm = vm, id = id, lyrics = lyrics, tSong = posMs / 1000.0 * timeScale, follow = follow,
-                onTapLine = { editLine = it },
+                onTapLine = { editLine = it }, onSearch = { searchDialog = true },
                 modifier = Modifier.weight(1f).fillMaxWidth()
             )
         }
@@ -404,7 +428,8 @@ fun SongScreen(vm: MainViewModel, id: String) {
             }
             if (showOptions) {
                 Column(
-                    Modifier.fillMaxWidth().height(260.dp).verticalScroll(rememberScrollState()),
+                    // at most 40% of the screen, so the chords/lyrics above keep some room at big text sizes
+                    Modifier.fillMaxWidth().heightIn(max = (screenH * 0.4f).dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Stepper("Transpose", (if (m.transpose > 0) "+" else "") + m.transpose + "  (key $keyText)",
@@ -427,6 +452,7 @@ fun SongScreen(vm: MainViewModel, id: String) {
                         }
                     }
                     SwitchRow("Follow the song (auto-scroll)", follow) { follow = it }
+                    SwitchRow("Show chord pictures", showPics) { picsChoice = it }
                     SwitchRow("Edit chords", editMode) { editMode = it }
                     val other = if (analysis.mode == "standard") "vocal_removal" else "standard"
                     OutlinedButton(onClick = { vm.reanalyse(id, other) }, modifier = Modifier.fillMaxWidth()) {
@@ -434,13 +460,39 @@ fun SongScreen(vm: MainViewModel, id: String) {
                     }
                     Label("Read with: " + if (analysis.mode == "standard") "standard" else "vocal removal")
                     if (lyrics != null) {
-                        OutlinedButton(onClick = { view = "book"; vm.getLyrics(id) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Get lyrics again (uses the Lyrics setting)")
-                        }
+                        Label("Get the lyrics again:")
+                        OutlinedButton(onClick = { searchDialog = true }, enabled = !lyricsWorking(vm),
+                            modifier = Modifier.fillMaxWidth()) { Text("Find in lyrics database") }
+                        OutlinedButton(onClick = { vm.getLyrics(id, "ai") }, enabled = !lyricsWorking(vm) && vm.lyricsAi != false,
+                            modifier = Modifier.fillMaxWidth()) { Text("AI listens to the singing") }
+                        if (vm.lyricsAi == false) Label(AI_MISSING)
                     }
                 }
             }
         }
+    }
+
+    // ---------------- search the lyrics database with a name the user can change
+    if (searchDialog) {
+        var q by remember { mutableStateOf(m.title) }
+        AlertDialog(
+            onDismissRequest = { searchDialog = false },
+            title = { Text("Find in lyrics database") },
+            text = {
+                Column {
+                    Label("Song name, best as \"Singer - Song\". Remove extra words if it isn't found.")
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(value = q, onValueChange = { q = it }, textStyle = TextStyle(fontSize = 18.sp))
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = q.isNotBlank(), onClick = {
+                    vm.getLyrics(id, "db", q)
+                    searchDialog = false
+                }) { Text("Search", fontSize = 17.sp) }
+            },
+            dismissButton = { TextButton(onClick = { searchDialog = false }) { Text("Cancel") } }
+        )
     }
 
     // ---------------- edit one lyrics line
@@ -585,49 +637,86 @@ private fun lineIndexAt(l: Lyrics, t: Double): Int {
     return idx
 }
 
+private const val AI_MISSING = "The lyrics AI isn't set up on your PC yet, so only the database can be used."
+
+private fun lyricsWorking(vm: MainViewModel) = vm.lyricsTask.let { it != null && it.error == null }
+
+/** Thin bar under NOW/NEXT: lyrics step + % + Cancel, the error, or "Lyrics ready ✓". */
+@Composable
+private fun LyricsStatusBar(vm: MainViewModel, id: String) {
+    val task = if (vm.lyricsTaskSong == id) vm.lyricsTask else null
+    if (task == null && vm.lyricsReady != id) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        when {
+            task == null -> Text("Lyrics ready ✓", fontSize = 15.sp, color = Teal, fontWeight = FontWeight.SemiBold)
+            task.error != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(task.error, fontSize = 14.sp, color = ErrorRed, modifier = Modifier.weight(1f))
+                TextButton(onClick = { vm.dismissLyricsTask() }) { Text("OK") }
+            }
+            else -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val pct = task.progress?.let { " · ${(it * 100).toInt()}%" } ?: ""
+                    Text("Lyrics: ${task.step}$pct", fontSize = 14.sp, color = Muted, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { vm.cancelLyrics() }) { Text("Cancel") }
+                }
+                val p = task.progress
+                if (p == null) LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp))
+                else LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(4.dp))
+            }
+        }
+    }
+}
+
+/** Where the lyrics came from; for the database also "wrong song?" choices. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LyricsSourceBar(vm: MainViewModel, lyrics: Lyrics, onAi: () -> Unit, onSearch: () -> Unit) {
+    if (lyrics.source != "lrclib") return
+    val busy = lyricsWorking(vm)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Text("From database: " + lyrics.match.ifBlank { "lyrics database" }, fontSize = 14.sp, color = Muted,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = onAi, enabled = !busy && vm.lyricsAi != false) { Text("Wrong song? Let the AI listen instead") }
+            TextButton(onClick = onSearch, enabled = !busy) { Text("Search again") }
+        }
+    }
+}
+
 @Composable
 private fun LyricsPane(
     vm: MainViewModel, id: String, lyrics: Lyrics?, tSong: Double, follow: Boolean,
-    onTapLine: (Int) -> Unit, modifier: Modifier
+    onTapLine: (Int) -> Unit, onSearch: () -> Unit, modifier: Modifier
 ) {
-    val task = if (vm.lyricsTaskSong == id) vm.lyricsTask else null
-    Column(modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-        if (task != null) {
+    if (lyrics == null) {
+        // scrolls, and the buttons come first, so nothing is cut off at big text sizes
+        val busy = lyricsWorking(vm)
+        Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp)) {
             Card {
-                if (task.error != null) {
-                    Text("Couldn't get lyrics", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ErrorRed)
-                    Spacer(Modifier.height(4.dp))
-                    Text(task.error, fontSize = 15.sp)
-                    TextButton(onClick = { vm.dismissLyricsTask() }) { Text("OK") }
-                } else {
-                    Text(task.step, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(8.dp))
-                    val p = task.progress
-                    if (p == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    else LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = { vm.cancelLyrics() }) { Text("Cancel") }
+                Button(onClick = { vm.getLyrics(id, "db") }, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text("Find in lyrics database", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
-            }
-            Spacer(Modifier.height(6.dp))
-        }
-        if (lyrics == null) {
-            if (task == null) {
-                Card {
-                    Text("No lyrics yet", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(4.dp))
-                    Label(
-                        if (vm.lyricsSource == "auto") "Looks in the lyrics database first. If the song isn't there, the AI on your PC listens to the singing (takes a while)."
-                        else "The AI on your PC listens to the singing. This takes a while."
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = { vm.getLyrics(id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                        Text("Get lyrics", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { vm.getLyrics(id, "ai") }, enabled = !busy && vm.lyricsAi != false,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text("AI listens to the singing", fontSize = 17.sp)
                 }
+                if (vm.lyricsAi == false) {
+                    Spacer(Modifier.height(4.dp))
+                    Label(AI_MISSING)
+                }
+                TextButton(onClick = onSearch, enabled = !busy) { Text("Search the database with another name") }
+                Spacer(Modifier.height(6.dp))
+                Text("No lyrics yet", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Label("Database: fast and exact when the song is known. AI: listens to the singing on your PC — slow (10–20 min), good for covers and songs that aren't in the database.")
             }
-            return@Column
         }
-
+        return
+    }
+    Column(modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         val cur = lineIndexAt(lyrics, tSong)
         val state = rememberLazyListState()
         LaunchedEffect(cur, follow) {

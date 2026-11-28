@@ -88,20 +88,9 @@ fun SettingsScreen(vm: MainViewModel) {
         Card {
             Text("Lyrics", fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
-            Choice(
-                selected = vm.lyricsSource == "auto",
-                title = "Lyrics database first, then AI",
-                desc = "Fast and exact when the song is known. Otherwise the AI listens to the singing.",
-                onClick = { vm.updateLyricsSource("auto") }
-            )
-            Choice(
-                selected = vm.lyricsSource == "ai",
-                title = "AI only",
-                desc = "Always listen to the singing (good for covers and live versions).",
-                onClick = { vm.updateLyricsSource("ai") }
-            )
+            Label("On each song you choose: search the lyrics database (fast), or let the AI listen to the singing (slow).")
             Spacer(Modifier.height(8.dp))
-            Text("AI model", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("Lyrics AI model", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Choice(
                 selected = vm.lyricsModel == "large-v3",
                 title = "Whisper large-v3 (most accurate)",

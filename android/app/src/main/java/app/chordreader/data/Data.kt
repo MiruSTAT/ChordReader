@@ -90,10 +90,10 @@ class Analysis(
 /** One lyrics line. start/end in seconds (song time). */
 data class LyricLine(val start: Double, val end: Double, val text: String)
 
-/** lyrics.json: where the lyrics came from + the lines. */
-data class Lyrics(val source: String, val language: String, val lines: List<LyricLine>) {
+/** lyrics.json: where the lyrics came from + the lines. match = "Artist - Track" found in the database. */
+data class Lyrics(val source: String, val language: String, val lines: List<LyricLine>, val match: String = "") {
     fun toJson(): JSONObject = JSONObject().apply {
-        put("source", source); put("language", language)
+        put("source", source); put("language", language); put("match", match)
         put("lines", JSONArray().apply {
             lines.forEach { put(JSONObject().put("start", it.start).put("end", it.end).put("text", it.text)) }
         })
@@ -105,6 +105,7 @@ data class Lyrics(val source: String, val language: String, val lines: List<Lyri
             return Lyrics(
                 source = o.optString("source", ""),
                 language = o.optString("language", ""),
+                match = o.optString("match", ""),
                 lines = List(a.length()) { i ->
                     val l = a.getJSONObject(i)
                     LyricLine(l.optDouble("start", 0.0), l.optDouble("end", 0.0), l.optString("text", ""))
@@ -185,10 +186,6 @@ class Prefs(context: Context) {
     var remoteCode: String
         get() = sp.getString("remote_code", "") ?: ""
         set(v) = sp.edit().putString("remote_code", v).apply()
-    /** Lyrics: "auto" = lyrics database first, then AI · "ai" = AI only */
-    var lyricsSource: String
-        get() = sp.getString("lyrics_source", "auto") ?: "auto"
-        set(v) = sp.edit().putString("lyrics_source", v).apply()
     /** Whisper model: "large-v3" (most accurate) or "large-v3-turbo" (faster) */
     var lyricsModel: String
         get() = sp.getString("lyrics_model", "large-v3") ?: "large-v3"

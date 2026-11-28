@@ -2,10 +2,11 @@
 Chord Reader server (runs on your own PC).
 
 API
-  GET  /health                  -> {"ok": true}
+  GET  /health                  -> {"ok": true, "queue": n, "lyrics_ai": true|false}
   POST /analyze  (file, mode, quiet) -> {"job_id": "..."}  mode = standard | vocal_removal, quiet = 1|0
   POST /lyrics   (file, title, duration, source, model) -> {"job_id": "..."}
-                                   source = auto (lyrics database, then AI) | ai
+                                   source = db (lyrics database only) | ai | auto (db, then AI)
+                                   db needs no file (only title + duration)
   GET  /job/{job_id}            -> {"status", "progress", "message", "result"?}
 
 Requests through the internet tunnel (see remote.py) need header X-Access-Code.
@@ -137,7 +138,7 @@ def queue_job(path, run, cache_file):
 @app.get("/")
 @app.get("/health")
 def health():
-    return {"ok": True, "queue": work_q.qsize()}
+    return {"ok": True, "queue": work_q.qsize(), "lyrics_ai": lyrics.ai_available()}
 
 
 @app.post("/analyze")
@@ -164,15 +165,23 @@ async def analyze(file: UploadFile = File(...), mode: str = Form("standard"), qu
 
 
 @app.post("/lyrics")
-async def get_lyrics(file: UploadFile = File(...), title: str = Form(""), duration: float = Form(0.0),
-                     source: str = Form("auto"), model: str = Form("large-v3")):
-    if source not in ("auto", "ai"):
-        source = "auto"
+async def get_lyrics(file: UploadFile = File(None), title: str = Form(""), duration: float = Form(0.0),
+                     source: str = Form("db"), model: str = Form("large-v3")):
+    if source not in ("auto", "ai", "db"):
+        source = "db"
     if model not in lyrics.MODELS:
         model = "large-v3"
     cleanup_jobs()
+    if source == "db":
+        # database search only needs the name + length; the cache key is the search itself
+        path = os.path.join(tempfile.mkdtemp(prefix="up_"), "none")
+        key = hashlib.sha256(f"{title.strip().lower()}|{round(duration)}".encode("utf-8")).hexdigest()
+        cache_file = os.path.join(CACHE_DIR, f"{key}_lyrics_db_v2.json")
+        return queue_job(path, lambda p, prog: lyrics.get_lyrics(None, title, duration, "db", model, prog), cache_file)
+    if file is None:
+        raise HTTPException(400, "The song file is missing.")
     path, digest = await save_upload(file)
-    cache_file = os.path.join(CACHE_DIR, f"{digest}_lyrics_{source}_{model}_v1.json")
+    cache_file = os.path.join(CACHE_DIR, f"{digest}_lyrics_{source}_{model}_v2.json")
     return queue_job(path, lambda p, prog: lyrics.get_lyrics(p, title, duration, source, model, prog), cache_file)
 
 
