@@ -118,6 +118,12 @@ Chord edits are stored per beat index in the ORIGINAL key.
 Owner rule: for big changes, give a short summary first and wait for "go". Keep replies concise.
 Owner skipped `download_lyrics_ai.bat` for now (lyrics database only until then).
 
+### PLAN FOR THE NEXT CHAT (owner approved 2026-11-29: "do it all in one go")
+Batch 1 (one build, v1.0.7): **B** recordings kept on failure, **C** live chords noise gate + sensitivity,
+**D** quiet parts (loudness-normalised chord copy, cache `_v3`), **F** songbook view (replaces the "Both" tab).
+Batch 2 (separate chat/build): **E** API for other apps (needs yt-dlp + Deno on the PC → owner installs).
+Check A first: ask whether mobile data works after the certifi fix.
+
 ### A. Internet access doesn't work (mobile data + connection code fails)
 **Fix attempt pushed (v1.0.6, 2026-11-29) — waiting for owner test:**
 - `remote.py`: tunnel now points at `http://127.0.0.1:7860` (was `localhost` → on Windows can resolve to IPv6
