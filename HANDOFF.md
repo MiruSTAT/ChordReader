@@ -1,6 +1,6 @@
 # Chord Reader — HANDOFF (for the next chat / AI)
 
-Last updated: 2026-11-29 (v1.0.10 export pushed, see section 16). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
+Last updated: 2026-11-29 (v1.0.11 export pushed, see section 16). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
 Read this first, then continue with **"Next updates"** at the bottom.
 
 ---
@@ -297,14 +297,14 @@ Owner must restart `start_server.bat` (server changed) and install the new APK.
   on Lyrics/Songbook tabs when text size > Normal or screen < 700 dp; "Show chord pictures" switch in
   More options overrides it for that song.
 
-## 15. v1.0.9 pushed 2026-11-29 — full-screen view (NOT yet tested on the owner's phone)
+## 15. v1.0.10 pushed (v1.0.9 build failed, fixed) 2026-11-29 — full-screen view (NOT yet tested on the owner's phone)
 `SongScreen`: drawn corner-bracket button (`FullScreenIcon`) after the Chords/Lyrics/Songbook tabs → `full`.
 Full screen hides header, big NOW/NEXT, chord pictures, database bar and player controls; shows a strip
 (NOW → NEXT, Play/Pause, ✕ Exit) + the tabs + the pane. System bars hidden (WindowInsetsControllerCompat,
 swipe shows them briefly), `keepScreenOn` while full, `BackHandler` leaves full screen first.
 Landscape already works (activity handles orientation in configChanges, no orientation lock).
 
-## 16. v1.0.10 pushed 2026-11-29 — Export (PDF / picture / Word) — NOT yet tested on the owner's phone
+## 16. v1.0.11 pushed 2026-11-29 — Export (PDF / picture / Word) — NOT yet tested on the owner's phone
 More options → "Export: PDF / picture / Word" dialog: format radio, "Include chord pictures" switch
 (default = Settings chord pictures; instrument = Settings guitar/piano/both). Made on the phone, then the
 Share menu opens (FileProvider `${applicationId}.files`, `res/xml/file_paths.xml` → cache/exports/).
