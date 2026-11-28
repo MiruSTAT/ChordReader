@@ -309,6 +309,7 @@ fun SongScreen(vm: MainViewModel, id: String) {
         if (follow && curBar >= 0) listState.animateScrollToItem((curBar - 1).coerceAtLeast(0))
     }
 
+    val keyText = soundKey?.let { Chords.keyName(it) } ?: analysis.key
     Column(Modifier.fillMaxSize()) {
         if (full) {
             // ---------------- full screen strip: NOW / NEXT, play, exit
@@ -333,7 +334,6 @@ fun SongScreen(vm: MainViewModel, id: String) {
             Text(m.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
-        val keyText = soundKey?.let { Chords.keyName(it) } ?: analysis.key
         val capoText = if (m.capo > 0) " · Capo ${m.capo}" else ""
         Label("Key $keyText · ${analysis.bpm.toInt()} BPM$capoText", Modifier.padding(start = 16.dp))
         Spacer(Modifier.height(8.dp))
