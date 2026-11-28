@@ -133,6 +133,8 @@ fun SettingsScreen(vm: MainViewModel) {
                 desc = "Removes voice and drums first. Try it if chords look wrong.",
                 onClick = { vm.updateMode("vocal_removal") }
             )
+            Spacer(Modifier.height(10.dp))
+            Toggle("Hear quiet parts", "Turns soft parts up before reading chords, so quiet intros and verses get chords too. Real silence stays empty.", vm.quietParts) { vm.updateQuietParts(it) }
         }
 
         Card {

@@ -30,6 +30,14 @@ import kotlin.math.sqrt
  * Why chroma templates for chords: fast and simple; works for strummed/held chords.
  * Several notes at once is hard to detect exactly (overtones look like extra notes),
  * so the lit keys are a good guess, not perfect.
+ *
+ * Against background noise ("air" turning into chords):
+ *  1. Noise gate: the first ~1 s measures the room's noise; sound must be clearly louder
+ *     (noise floor x margin) before anything is shown.
+ *  2. Confidence: the notes must be "peaky" (a few strong note classes, not a flat smear like
+ *     noise) and match a chord template well enough.
+ *  3. Hold: the same chord must be heard for a few hundred ms before it is shown.
+ * All three get stricter/looser with the Sensitivity setting (low / medium / high).
  */
 class LiveAudio {
     // ---- results (read by the screen)
@@ -47,6 +55,24 @@ class LiveAudio {
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    /** True while measuring the room's noise (first ~1 s). */
+    var calibrating by mutableStateOf(true)
+        private set
+    /** Gate on the same 0..1 scale as [level]: sound below it is ignored. */
+    var gate by mutableFloatStateOf(0f)
+        private set
+
+    /** "low" = only clear, loud chords · "medium" · "high" = hears softer playing (more mistakes). */
+    @Volatile var sensitivity: String = "medium"
+    @Volatile private var recalibrate = true
+    fun recheckNoise() { recalibrate = true }
+
+    private class Sens(val margin: Float, val minScore: Float, val minPeak: Float, val holdMs: Int)
+    private fun sens(): Sens = when (sensitivity) {
+        "low" -> Sens(4.0f, 0.74f, 0.46f, 500)
+        "high" -> Sens(1.8f, 0.60f, 0.36f, 280)
+        else -> Sens(2.6f, 0.67f, 0.41f, 380)
+    }
 
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var running = false
@@ -83,8 +109,11 @@ class LiveAudio {
             val smooth = FloatArray(128)
             val recentF = ArrayDeque<Float>()
             var candidate = ""
-            var candidateCount = 0
+            var candidateMs = 0
             var shownChord = "—"
+            val calib = ArrayList<Float>()
+            var noiseFloor = 0.002f
+            var calibMs = 0
             try {
                 while (running) {
                     val n = rec.read(chunk, 0, chunk.size)
@@ -100,7 +129,26 @@ class LiveAudio {
                     }
                     val rms = sqrt(sumSq / half).toFloat()
                     val lvl = (rms * 12f).coerceIn(0f, 1f)
-                    val loudEnough = rms > 0.006f
+                    val chunkMs = (n * 1000 / inRate).coerceAtLeast(1)
+                    val s = sens()
+
+                    // ---------- room noise: measure ~1 s, then follow it slowly downwards/upwards
+                    if (recalibrate) {
+                        recalibrate = false; calib.clear(); calibMs = 0
+                        main.post { calibrating = true }
+                    }
+                    if (calibMs < 1000) {
+                        calib.add(rms); calibMs += chunkMs
+                        if (calibMs >= 1000) {
+                            // 30th percentile: ignores a cough or a bump during the measurement
+                            noiseFloor = calib.sorted()[(calib.size * 3) / 10].coerceIn(0.0008f, 0.05f)
+                            main.post { calibrating = false }
+                        }
+                    } else if (rms < noiseFloor * 1.3f) {
+                        noiseFloor = (0.97f * noiseFloor + 0.03f * rms).coerceAtLeast(0.0008f)
+                    }
+                    val gateRms = maxOf(0.006f, noiseFloor * s.margin)
+                    val loudEnough = calibMs >= 1000 && rms > gateRms
 
                     // ---------- tuner (YIN on the newest samples)
                     var f = if (loudEnough) yin(ring, fftN - yinN, yinN) else 0f
@@ -145,9 +193,13 @@ class LiveAudio {
                     // ---------- chroma -> chord
                     val chroma = FloatArray(12)
                     for (m in 36..95) chroma[m % 12] += smooth[m]
-                    val best = if (loudEnough && maxE > 0f) bestChord(chroma) else "—"
-                    if (best == candidate) candidateCount++ else { candidate = best; candidateCount = 1 }
-                    if (candidateCount >= 2) shownChord = candidate     // must agree twice: less flicker
+                    // "peakiness": share of the 3 strongest note classes. Noise is flat (~0.25), chords are peaky.
+                    val total = chroma.sum()
+                    val peak = if (total > 0f) chroma.sortedDescending().take(3).sum() / total else 0f
+                    val best = if (loudEnough && maxE > 0f && peak >= s.minPeak) bestChord(chroma, s.minScore) else "—"
+                    if (best == candidate) candidateMs += chunkMs else { candidate = best; candidateMs = chunkMs }
+                    // hold: show a chord only after it was heard long enough (less flicker, fewer noise chords)
+                    if (candidateMs >= s.holdMs) shownChord = candidate
 
                     val name: String
                     val c: Float
@@ -158,8 +210,10 @@ class LiveAudio {
                         name = Chords.SHARP[Chords.mod12(r)] + (r / 12 - 1)
                     } else { name = "—"; c = 0f }
                     val outChord = shownChord
+                    val outKeys: Set<Int> = if (outChord == "—") emptySet() else lit
+                    val g = (gateRms * 12f).coerceIn(0f, 1f)
                     main.post {
-                        level = lvl; freq = f; noteName = name; cents = c; chord = outChord; keys = lit
+                        level = lvl; freq = f; noteName = name; cents = c; chord = outChord; keys = outKeys; gate = g
                     }
                 }
             } finally {
@@ -213,13 +267,13 @@ class LiveAudio {
     }
 
     /** Best matching chord for a 12-note chroma (cosine similarity with chord templates). */
-    private fun bestChord(chroma: FloatArray): String {
+    private fun bestChord(chroma: FloatArray, minScore: Float): String {
         var norm = 0f
         for (v in chroma) norm += v * v
         norm = sqrt(norm)
         if (norm <= 0f) return "—"
         var best = "—"
-        var bestScore = 0.55f                       // below this: not sure, show nothing
+        var bestScore = minScore                    // below this: not sure, show nothing
         for (root in 0 until 12) {
             for ((suffix, tones) in Chords.LIVE_TYPES) {
                 var dot = 0f

@@ -142,9 +142,17 @@ fun SongScreen(vm: MainViewModel, id: String) {
     val analysis = remember(id, vm.analysisVersion) { vm.store.readAnalysis(id) }
     val m = meta
     if (m == null || analysis == null || analysis.beats.isEmpty()) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextButton(onClick = { vm.screen = Screen.Home }) { Text("← Back", fontSize = 17.sp) }
-            Text("This song could not be opened.", fontSize = 18.sp)
+            if (m != null && analysis == null) {
+                // audio kept after a failed try: offer to read the chords again
+                Text(m.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("The chords of this song haven't been read yet.", fontSize = 17.sp)
+                Button(onClick = { vm.reanalyse(id, vm.mode) }, enabled = !vm.working,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Read chords", fontSize = 17.sp) }
+            } else {
+                Text("This song could not be opened.", fontSize = 18.sp)
+            }
         }
         return
     }
@@ -161,8 +169,8 @@ fun SongScreen(vm: MainViewModel, id: String) {
     var showOptions by remember { mutableStateOf(false) }
     var editBeat by remember { mutableStateOf<Int?>(null) }
     val lyrics = remember(id, vm.lyricsVersion) { vm.store.readLyrics(id) }
-    // what the middle of the screen shows: "chords", "lyrics" or "both" (split view)
-    var view by remember(id) { mutableStateOf(if (lyrics != null) "both" else "chords") }
+    // what the middle of the screen shows: "chords" (grid), "lyrics", or "book" (chords above the words)
+    var view by remember(id) { mutableStateOf(if (lyrics != null) "book" else "chords") }
     var editLine by remember { mutableStateOf<Int?>(null) }
 
     // Ask the player for the time 25x per second -> chord grid follows the music
@@ -317,7 +325,7 @@ fun SongScreen(vm: MainViewModel, id: String) {
         // ---------------- Chords / Lyrics / Both
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("chords" to "Chords", "lyrics" to "Lyrics", "both" to "Both").forEach { (v, name) ->
+            listOf("chords" to "Chords", "lyrics" to "Lyrics", "book" to "Songbook").forEach { (v, name) ->
                 val mod = Modifier.weight(1f).heightIn(min = 44.dp)
                 if (view == v) Button(onClick = { view = v }, modifier = mod) { Text(name, fontSize = 15.sp) }
                 else OutlinedButton(onClick = { view = v }, modifier = mod) { Text(name, fontSize = 15.sp) }
@@ -325,7 +333,7 @@ fun SongScreen(vm: MainViewModel, id: String) {
         }
 
         // ---------------- chord grid (one row = one bar)
-        if (view != "lyrics") {
+        if (view == "chords") {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
@@ -339,7 +347,14 @@ fun SongScreen(vm: MainViewModel, id: String) {
         }
 
         // ---------------- lyrics (current line highlighted, tap a line to edit / jump)
-        if (view != "chords") {
+        val lyricsBusy = vm.lyricsTaskSong == id && vm.lyricsTask != null
+        if (view == "book" && lyrics != null && !lyricsBusy) {
+            SongbookPane(
+                lyrics = lyrics, beats = analysis.beats, labels = labels, duration = analysis.duration,
+                tSong = posMs / 1000.0 * timeScale, follow = follow, onTapLine = { editLine = it },
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
+        } else if (view != "chords") {
             LyricsPane(
                 vm = vm, id = id, lyrics = lyrics, tSong = posMs / 1000.0 * timeScale, follow = follow,
                 onTapLine = { editLine = it },
@@ -419,7 +434,7 @@ fun SongScreen(vm: MainViewModel, id: String) {
                     }
                     Label("Read with: " + if (analysis.mode == "standard") "standard" else "vocal removal")
                     if (lyrics != null) {
-                        OutlinedButton(onClick = { view = "both"; vm.getLyrics(id) }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { view = "book"; vm.getLyrics(id) }, modifier = Modifier.fillMaxWidth()) {
                             Text("Get lyrics again (uses the Lyrics setting)")
                         }
                     }

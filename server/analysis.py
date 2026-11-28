@@ -174,6 +174,36 @@ def complete_bar_starts(starts, n_beats, per_bar):
 
 
 # ---------------------------------------------------------------- 4. chords
+def louder_quiet_parts(src, dst):
+    """Copy of the audio where soft passages are turned up (for the chord model only).
+
+    Why: lv-chordia hears quiet intros/verses/outros as "no chord". dynaudnorm raises
+    quiet parts towards the loud ones, but the gain is capped (m=8 -> max ~18 dB) so
+    room noise and true silence are NOT blown up into fake chords.
+    Beats still use the original audio (their timing doesn't need it).
+    """
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", src,
+                    "-af", "dynaudnorm=f=300:g=15:p=0.9:m=8", dst], check=True)
+    return dst
+
+
+def silent_beats(wav_path, beats, duration, floor_db=-45.0):
+    """True for beats that are really silent: louder than nothing, quieter than floor_db
+    below the song's loud parts (95th percentile). These stay "N" (no chord)."""
+    y, sr = sf.read(wav_path, dtype="float32", always_2d=True)
+    y = y.mean(1)
+    edges = list(beats) + [max(duration, beats[-1] + 0.5)]
+    rms = np.zeros(len(beats))
+    for i in range(len(beats)):
+        a, b = int(edges[i] * sr), int(edges[i + 1] * sr)
+        seg = y[a:max(b, a + 1)]
+        rms[i] = float(np.sqrt(np.mean(seg ** 2))) if len(seg) else 0.0
+    loud = float(np.percentile(rms, 95)) if len(rms) else 0.0
+    if loud <= 0:
+        return np.ones(len(beats), dtype=bool)
+    return 20 * np.log10(np.maximum(rms, 1e-9) / loud) < floor_db
+
+
 def recognise_chords(wav_path):
     from lv_chordia.chord_recognition import chord_recognition
     return chord_recognition(os.path.abspath(wav_path))
@@ -269,7 +299,7 @@ def snap_to_beats(segments, beats, duration):
 
 
 # ---------------------------------------------------------------- main
-def analyse(media_path, mode="standard", progress=lambda p, m: None):
+def analyse(media_path, mode="standard", progress=lambda p, m: None, quiet=True):
     work = tempfile.mkdtemp(prefix="cr_")
     mono = os.path.join(work, "mono.wav")
     progress(3, "Preparing audio")
@@ -293,13 +323,25 @@ def analyse(media_path, mode="standard", progress=lambda p, m: None):
     tracked = len(beats)
     beats = complete_beats(beats, duration)
 
-    progress(60, "Reading the chords")
+    progress(58, "Reading the chords")
+    if quiet:                                           # "Hear quiet parts" (Settings)
+        try:
+            chord_src = louder_quiet_parts(chord_src, os.path.join(work, "levelled.wav"))
+        except Exception as e:
+            print("dynaudnorm failed, using original level:", e)
     raw = recognise_chords(chord_src)
 
     progress(92, "Building the chord grid")
     key, flats = estimate_key(raw)
     beat_labels = snap_to_beats(raw, beats, duration)
     beat_chords = [display(parse_label(l), flats) for l in beat_labels]
+    if quiet:                                           # real silence stays "no chord"
+        try:
+            for i, sil in enumerate(silent_beats(mono, beats, duration)):
+                if sil:
+                    beat_chords[i] = "N"
+        except Exception as e:
+            print("silence check failed:", e)
 
     # bar starts = index of the beat closest to each downbeat
     bar_starts = sorted({int(np.argmin(np.abs(beats - d))) for d in downbeats}) if len(downbeats) else []
@@ -329,7 +371,8 @@ def analyse(media_path, mode="standard", progress=lambda p, m: None):
 
     progress(100, "Done")
     return {
-        "version": 2,
+        "version": 3,
+        "quiet_parts": bool(quiet),
         "duration": round(duration, 3),
         "key": key,
         "bpm": round(bpm, 1),

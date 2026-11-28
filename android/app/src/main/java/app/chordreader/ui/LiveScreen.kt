@@ -53,6 +53,7 @@ fun LiveScreen(vm: MainViewModel) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
     var tab by remember { mutableStateOf(0) }       // 0 = tuner, 1 = live chords
     val live = remember { LiveAudio() }
+    live.sensitivity = vm.liveSensitivity
 
     // the microphone only listens while this screen is open
     DisposableEffect(granted) {
@@ -90,12 +91,41 @@ fun LiveScreen(vm: MainViewModel) {
         live.error?.let { Text(it, color = ErrorRed, fontSize = 15.sp) }
 
         Card {
-            Label("Sound level")
+            Label(if (live.calibrating) "Listening to the room noise… keep quiet for a second" else "Sound level")
             Spacer(Modifier.height(4.dp))
             LinearProgressIndicator(progress = { live.level }, modifier = Modifier.fillMaxWidth().height(6.dp))
+            if (!live.calibrating) {
+                // the line marks the noise gate: sound must go past it to count
+                Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+                    val x = live.gate * size.width
+                    drawLine(ErrorRed, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+                }
+                Label("Sound left of the red line is ignored (room noise).")
+            }
         }
 
-        if (tab == 0) TunerCard(live) else LiveChordCard(live)
+        if (tab == 0) TunerCard(live) else {
+            LiveChordCard(live)
+            Card {
+                Text("Sensitivity", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("low" to "Low", "medium" to "Medium", "high" to "High").forEach { (v, name) ->
+                        val mod = Modifier.weight(1f).heightIn(min = 48.dp)
+                        val onClick = { vm.updateLiveSensitivity(v); live.sensitivity = v }
+                        if (vm.liveSensitivity == v) Button(onClick = onClick, modifier = mod) { Text(name, maxLines = 1) }
+                        else OutlinedButton(onClick = onClick, modifier = mod) { Text(name, maxLines = 1) }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Label(when (vm.liveSensitivity) {
+                    "low" -> "Only clear, loud chords. Best in a noisy room."
+                    "high" -> "Hears soft playing too, but may guess wrong more often."
+                    else -> "A balance between the two."
+                })
+                TextButton(onClick = { live.recheckNoise() }) { Text("Check the room noise again") }
+            }
+        }
     }
 }
 

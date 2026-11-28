@@ -3,7 +3,7 @@ Chord Reader server (runs on your own PC).
 
 API
   GET  /health                  -> {"ok": true}
-  POST /analyze  (file, mode)   -> {"job_id": "..."}      mode = standard | vocal_removal
+  POST /analyze  (file, mode, quiet) -> {"job_id": "..."}  mode = standard | vocal_removal, quiet = 1|0
   POST /lyrics   (file, title, duration, source, model) -> {"job_id": "..."}
                                    source = auto (lyrics database, then AI) | ai
   GET  /job/{job_id}            -> {"status", "progress", "message", "result"?}
@@ -141,13 +141,14 @@ def health():
 
 
 @app.post("/analyze")
-async def analyze(file: UploadFile = File(...), mode: str = Form("standard")):
+async def analyze(file: UploadFile = File(...), mode: str = Form("standard"), quiet: str = Form("1")):
     if mode not in ("standard", "vocal_removal"):
         mode = "standard"
     cleanup_jobs()
     path, digest = await save_upload(file)
     tmpdir = os.path.dirname(path)
-    cache_file = os.path.join(CACHE_DIR, f"{digest}_{mode}_v2.json")
+    quiet_on = quiet not in ("0", "false", "off")
+    cache_file = os.path.join(CACHE_DIR, f"{digest}_{mode}{'' if quiet_on else '_loud'}_v3.json")
     if os.path.exists(cache_file):
         return queue_job(path, None, cache_file)
 
@@ -159,7 +160,7 @@ async def analyze(file: UploadFile = File(...), mode: str = Form("standard")):
         shutil.rmtree(tmpdir, ignore_errors=True)
         raise HTTPException(413, "Song too long (max 15 minutes)")
 
-    return queue_job(path, lambda p, prog: analysis.analyse(p, mode, prog), cache_file)
+    return queue_job(path, lambda p, prog: analysis.analyse(p, mode, prog, quiet_on), cache_file)
 
 
 @app.post("/lyrics")

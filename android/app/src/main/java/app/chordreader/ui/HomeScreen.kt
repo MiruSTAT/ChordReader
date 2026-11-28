@@ -185,7 +185,11 @@ fun HomeScreen(vm: MainViewModel) {
             item { Label("Songs you read will be saved here.") }
         }
         items(vm.songs, key = { it.id }) { song ->
-            SongRow(song, vm.store.dir(song.id), onOpen = { vm.screen = Screen.Song(song.id) }, onDelete = { toDelete = song })
+            val unread = !vm.store.hasAnalysis(song.id)
+            SongRow(song, vm.store.dir(song.id), unread = unread, canRead = !vm.working && vm.hasServer,
+                onRead = { vm.reanalyse(song.id, vm.mode) },
+                onOpen = { if (unread) vm.reanalyse(song.id, vm.mode) else vm.screen = Screen.Song(song.id) },
+                onDelete = { toDelete = song })
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
@@ -205,7 +209,10 @@ fun HomeScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun SongRow(song: SongMeta, dir: File, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun SongRow(
+    song: SongMeta, dir: File, unread: Boolean, canRead: Boolean,
+    onRead: () -> Unit, onOpen: () -> Unit, onDelete: () -> Unit
+) {
     val date = remember(song.created) {
         SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(song.created))
     }
@@ -223,8 +230,16 @@ private fun SongRow(song: SongMeta, dir: File, onOpen: () -> Unit, onDelete: () 
             Text(song.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
-            val bpm = if (song.bpm > 0) " · ${song.bpm.toInt()} BPM" else ""
-            Label("Key ${song.key}$bpm · $date")
+            if (unread) {
+                Text("Chords not read yet · $date", fontSize = 14.sp, color = ErrorRed)
+                Spacer(Modifier.height(4.dp))
+                Button(onClick = onRead, enabled = canRead, modifier = Modifier.heightIn(min = 40.dp)) {
+                    Text("Read chords", fontSize = 15.sp)
+                }
+            } else {
+                val bpm = if (song.bpm > 0) " · ${song.bpm.toInt()} BPM" else ""
+                Label("Key ${song.key}$bpm · $date")
+            }
         }
         Spacer(Modifier.width(4.dp))
         TextButton(onClick = onDelete) { Text("Delete", color = Muted, fontSize = 14.sp) }

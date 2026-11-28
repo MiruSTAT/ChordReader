@@ -80,10 +80,11 @@ class ServerApi(baseUrl: String, rawCode: String = "") {
         false
     }
 
-    fun submit(file: File, mode: String): String {
+    fun submit(file: File, mode: String, quiet: Boolean = true): String {
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("mode", mode)
+            .addFormDataPart("quiet", if (quiet) "1" else "0")
             .addFormDataPart("file", file.name, file.asRequestBody("application/octet-stream".toMediaType()))
             .build()
         client.newCall(Request.Builder().url("$base/analyze").post(body).build()).execute().use { r ->

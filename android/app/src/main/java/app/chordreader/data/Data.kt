@@ -134,6 +134,9 @@ class SongStore(context: Context) {
         File(dir(m.id), "meta.json").writeText(m.toJson().toString())
     }
 
+    /** False = audio saved but chords not read yet (e.g. the PC couldn't be reached). */
+    fun hasAnalysis(id: String): Boolean = File(dir(id), "analysis.json").exists()
+
     fun readAnalysis(id: String): Analysis? = try {
         Analysis.fromJson(JSONObject(File(dir(id), "analysis.json").readText()))
     } catch (e: Exception) {
@@ -190,6 +193,14 @@ class Prefs(context: Context) {
     var lyricsModel: String
         get() = sp.getString("lyrics_model", "large-v3") ?: "large-v3"
         set(v) = sp.edit().putString("lyrics_model", v).apply()
+    /** Turn soft parts up before the chord model reads them (server "quiet" option). */
+    var quietParts: Boolean
+        get() = sp.getBoolean("quiet_parts", true)
+        set(v) = sp.edit().putBoolean("quiet_parts", v).apply()
+    /** Live chords sensitivity: "low", "medium" or "high". */
+    var liveSensitivity: String
+        get() = sp.getString("live_sens", "medium") ?: "medium"
+        set(v) = sp.edit().putString("live_sens", v).apply()
     var textScale: Float
         get() = sp.getFloat("scale", 1.15f)
         set(v) = sp.edit().putFloat("scale", v).apply()

@@ -1,6 +1,6 @@
 # Chord Reader — HANDOFF (for the next chat / AI)
 
-Last updated: 2026-11-29 (v1.0.5 + owner feedback, see section 11). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
+Last updated: 2026-11-29 (Batch 1 pushed, see section 12). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
 Read this first, then continue with **"Next updates"** at the bottom.
 
 ---
@@ -177,3 +177,23 @@ Proposed design (to confirm with owner):
 - `GET /view/{id}` → a web page with the YouTube embed player (IFrame API `getCurrentTime()`) driving the same
   NOW/NEXT + bar grid → other apps just open/iframe this link. Works through the Cloudflare tunnel (needs A fixed).
 - Optional later: `chordreader://` deep link so other apps can open the Android app directly.
+
+## 12. Batch 1 pushed 2026-11-29 (B, C, D, F) — NOT yet tested on the owner's phone
+Compile was not checked locally: if CI fails, read the `::error::` lines.
+- **B** `MainViewModel.runNewSong`: once audio exists it is never deleted on error (any source) or on cancel
+  (recordings/phone files). Saved as meta without analysis.json = "Chords not read yet" (`SongStore.hasAnalysis`);
+  Home row shows red text + "Read chords" (→ `reanalyse`), Song screen shows a Read chords button.
+- **C** `music/LiveAudio.kt`: 1 s room-noise calibration (30th percentile RMS, then slow tracking), gate =
+  floor × margin, chroma peakiness (top-3 share) + min template score, hold time before showing a chord.
+  Sensitivity Low/Medium/High (pref `live_sens`) = margin 4.0/2.6/1.8, score .74/.67/.60, peak .46/.41/.36,
+  hold 500/380/280 ms. Live screen: red gate line on the level bar, "Check the room noise again".
+- **D** server `analysis.py`: `louder_quiet_parts()` = ffmpeg `dynaudnorm=f=300:g=15:p=0.9:m=8` on the copy the
+  chord model reads (beats use original); `silent_beats()` → beats < −45 dB below the 95th-percentile beat RMS = "N".
+  `/analyze` form field `quiet` (1/0), cache `<hash>_<mode>[_loud]_v3.json`. App Settings "Hear quiet parts"
+  (pref `quiet_parts`, default on). Tested with a synthetic file: quiet part +12 dB, silence stays N.
+  Owner must restart start_server.bat, then re-read songs.
+- **F** `ui/SongbookPane.kt`: "Songbook" tab replaces "Both". `buildSongbook()` spreads each LRC line's time over
+  its letters and puts each chord change over the word sung then; gaps > max(4 s, 2 bars) become
+  [Intro]/[Instrumental]/[Outro] chord rows. Tap a line → edit/play dialog. No [Verse]/[Chorus] labels yet
+  (would need section detection). Whisper word timestamps could make placement exact later.
+- Batch 2 (**E**, API) not started. A is done.

@@ -77,6 +77,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var lyricsModel by mutableStateOf(prefs.lyricsModel)
         private set
+    var quietParts by mutableStateOf(prefs.quietParts)
+        private set
+    var liveSensitivity by mutableStateOf(prefs.liveSensitivity)
+        private set
 
     /** True when the app knows at least one way to reach the PC. */
     val hasServer: Boolean get() = serverUrl.trim().startsWith("http") || remoteCode.isNotBlank()
@@ -93,6 +97,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun updateLyricsSource(v: String) { lyricsSource = v; prefs.lyricsSource = v }
     fun updateLyricsModel(v: String) { lyricsModel = v; prefs.lyricsModel = v }
+    fun updateQuietParts(v: Boolean) { quietParts = v; prefs.quietParts = v }
+    fun updateLiveSensitivity(v: String) { liveSensitivity = v; prefs.liveSensitivity = v }
 
     init {
         // Songs saved before thumbnails existed: fetch their YouTube picture once.
@@ -181,9 +187,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val dir = store.newDir(id)
         val chosenMode = mode
         task = TaskUi("Starting…", null)
+        // Once we have the audio, never throw it away: if reading the chords fails,
+        // the song is kept as "chords not read yet" with a retry button.
+        var got: NewAudio? = null
+        fun keepUnread(): Boolean {
+            val a = got ?: return false
+            if (!a.file.exists() || a.file.length() == 0L) return false
+            store.writeMeta(
+                SongMeta(id = id, title = a.title, source = source, audio = a.file.name,
+                    created = System.currentTimeMillis(), key = "", bpm = 0.0, thumb = a.thumb)
+            )
+            songs = store.list()
+            return true
+        }
         job = viewModelScope.launch {
             try {
-                val (audio, title, thumb) = withContext(Dispatchers.IO) { getAudio(dir) }
+                val na = withContext(Dispatchers.IO) { getAudio(dir) }
+                got = na
+                val (audio, title, thumb) = na
                 val result = analyse(audio, chosenMode)
                 withContext(Dispatchers.IO) {
                     store.writeAnalysis(id, result)
@@ -200,11 +221,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 task = null
                 screen = Screen.Song(id)
             } catch (e: CancellationException) {
-                dir.deleteRecursively()
+                // cancelled: keep recordings and phone files, drop YouTube downloads (easy to get again)
+                if (source.startsWith("http") || !keepUnread()) dir.deleteRecursively()
                 throw e
             } catch (e: Throwable) {
-                dir.deleteRecursively()
-                task = TaskUi("", null, friendly(e))
+                val kept = keepUnread()
+                if (!kept) dir.deleteRecursively()
+                task = TaskUi("", null, friendly(e) +
+                    if (kept) "\n\nThe song is saved in My songs — tap \"Read chords\" on it to try again." else "")
             }
         }
     }
@@ -315,7 +339,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.IO) {
             val api = connect { step(it, null) }
             step("Uploading the song…", null)
-            val jobId = api.submit(audio, mode)
+            val jobId = api.submit(audio, mode, quietParts)
             waitForJob(api, jobId) { msg, p -> step(msg, p) }
         }
 
