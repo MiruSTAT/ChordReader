@@ -10,26 +10,19 @@ server/    → the chord-reading server (runs on Hugging Face)
 
 ---
 
-## Part 1 — Put the server on Hugging Face (≈15 min, mostly waiting)
+## Part 1 — Run the chord server on your PC (one time, ≈10 min)
 
-1. Go to **huggingface.co** → sign in → click your profile picture → **New Space**.
-2. Fill in:
-   - **Space name:** `chordreader`
-   - **SDK:** choose **Docker** → template **Blank**
-   - **Hardware:** **CPU basic (free)**
-   - **Public**
-   → click **Create Space**.
-3. On the new Space page: **Files** tab → **Add file** → **Upload files**.
-4. Open `Desktop\ChordReader\server` and drag in these 5 files:
-   `Dockerfile`, `README.md`, `app.py`, `analysis.py`, `requirements.txt`
-   → click **Commit changes to main**.
-5. Click the **App** tab. It shows **Building** (10–15 min the first time).
-   Wait until it says **Running** and shows `{"ok":true,...}`.
-6. Your server address is:
-   **`https://YOURNAME-chordreader.hf.space`**
-   (YOURNAME = your Hugging Face username, all lowercase.)
+Hugging Face now charges for this kind of server, so your own PC does the chord reading (free).
 
-> The free server falls asleep when unused. The app wakes it up automatically (1–2 min).
+1. Open `Desktop\ChordReader\server` and double-click **setup_server.bat**.
+   It installs Python, ffmpeg and the chord AI. Click **Yes** if Windows asks.
+   (If it says Python was just installed, double-click it once more.)
+2. Double-click **start_server.bat**. A window shows your server address, e.g.
+   **`http://192.168.1.5:7860`**. Keep that window open while using the app.
+3. If Windows Firewall asks, tick **Private networks** → **Allow**.
+
+> Your phone must be on the same Wi-Fi as your PC. The first song is slower (the AI models download once).
+> Away from home? Install the free **Tailscale** app on both PC and phone and use the PC's Tailscale address instead.
 
 ---
 
@@ -57,7 +50,7 @@ server/    → the chord-reading server (runs on Hugging Face)
    (or copy the file to your phone).
 2. Open it. If asked, allow **"Install unknown apps"** for your browser / Files app.
    If Play Protect warns you, tap **More details → Install anyway** (it's your own app).
-3. Open **Chord Reader** → **Settings** → paste your server address → **Test connection**.
+3. Open **Chord Reader** → **Settings** → type the address from the server window → **Test connection**.
 
 ## Using it
 

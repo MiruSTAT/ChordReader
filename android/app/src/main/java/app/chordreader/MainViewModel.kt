@@ -193,11 +193,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun analyse(base: String, audio: File, mode: String): JSONObject =
         withContext(Dispatchers.IO) {
             val api = ServerApi(base)
-            step("Connecting to the chord server…\nIf it was asleep, this takes 1–2 minutes.", null)
-            val wakeDeadline = System.currentTimeMillis() + 5 * 60_000L
+            step("Connecting to the chord server on your PC…", null)
+            val wakeDeadline = System.currentTimeMillis() + 30_000L
             while (!api.isAwake()) {
                 if (System.currentTimeMillis() > wakeDeadline)
-                    throw IOException("The server did not answer. Check the address in Settings.")
+                    throw IOException("Can't reach your PC. Is the Chord Reader server window open, and is your phone on the same Wi-Fi?")
                 delay(5000)
             }
             step("Uploading the song…", null)
@@ -260,19 +260,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun testServer() {
         val base = serverUrl.trim()
-        serverCheck = "Checking… (a sleeping server can take 1–2 minutes)"
+        serverCheck = "Checking…"
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) {
                 val api = ServerApi(base)
                 var awake = false
-                val deadline = System.currentTimeMillis() + 3 * 60_000L
+                val deadline = System.currentTimeMillis() + 15_000L
                 while (!awake && System.currentTimeMillis() < deadline) {
                     awake = api.isAwake()
                     if (!awake) delay(5000)
                 }
                 awake
             }
-            serverCheck = if (ok) "✓ Connected! The server is working." else "✗ Couldn't reach the server. Check the address."
+            serverCheck = if (ok) "✓ Connected! The server is working." else "✗ Couldn't reach your PC. Check the address, that the server window is open, and that the phone is on the same Wi-Fi."
         }
     }
 }

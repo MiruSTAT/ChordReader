@@ -20,9 +20,14 @@ class ServerApi(baseUrl: String) {
         .writeTimeout(300, TimeUnit.SECONDS)
         .build()
 
-    /** True when the server answers. A sleeping free server answers again after 1-2 minutes. */
+    private val quick = client.newBuilder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
+
+    /** True when the server on the PC answers. */
     fun isAwake(): Boolean = try {
-        client.newCall(Request.Builder().url("$base/health").build()).execute().use { r ->
+        quick.newCall(Request.Builder().url("$base/health").build()).execute().use { r ->
             r.isSuccessful && (r.body?.string() ?: "").contains("\"ok\"")
         }
     } catch (e: Exception) {

@@ -44,14 +44,14 @@ fun SettingsScreen(vm: MainViewModel) {
         Card {
             Text("Server address", fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
-            Label("Your Hugging Face Space link, e.g. https://yourname-chordreader.hf.space")
+            Label("Shown in the Chord Reader server window on your PC, e.g. http://192.168.1.5:7860")
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = vm.serverUrl,
                 onValueChange = { vm.updateServerUrl(it) },
                 singleLine = true,
                 textStyle = TextStyle(fontSize = 16.sp),
-                placeholder = { Text("https://….hf.space") },
+                placeholder = { Text("http://192.168.…:7860") },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))
