@@ -1,6 +1,12 @@
 package app.chordreader.ui
 
+import android.app.Activity
+import android.content.ContextWrapper
 import android.media.MediaPlayer
+import androidx.activity.compose.BackHandler
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -183,6 +190,25 @@ fun SongScreen(vm: MainViewModel, id: String) {
     val showPics = picsChoice ?: (vm.showShapes && !(view != "chords" && shortScreen))
 
     LaunchedEffect(id) { vm.checkLyricsAi() }
+
+    // ---------------- full screen: hide the phone's bars, keep the screen on, Back leaves full screen first
+    var full by remember(id) { mutableStateOf(false) }
+    val rootView = LocalView.current
+    DisposableEffect(full) {
+        val act = generateSequence(rootView.context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>().firstOrNull()
+        val ctl = act?.let { WindowCompat.getInsetsController(it.window, rootView) }
+        if (full) {
+            ctl?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctl?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        rootView.keepScreenOn = full
+        onDispose {
+            ctl?.show(WindowInsetsCompat.Type.systemBars())
+            rootView.keepScreenOn = false
+        }
+    }
+    BackHandler(enabled = full) { full = false }
     // lyrics just arrived: show them as a songbook
     LaunchedEffect(vm.lyricsReady) {
         if (vm.lyricsReady == id) {
@@ -284,6 +310,23 @@ fun SongScreen(vm: MainViewModel, id: String) {
     }
 
     Column(Modifier.fillMaxSize()) {
+        if (full) {
+            // ---------------- full screen strip: NOW / NEXT, play, exit
+            Row(
+                Modifier.fillMaxWidth().background(CardWhite).padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(nowLabel, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Teal, maxLines = 1)
+                Spacer(Modifier.width(12.dp))
+                Text(if (nextLabel.isNotEmpty()) "→ $nextLabel" else "", fontSize = 20.sp, color = Muted,
+                    maxLines = 1, modifier = Modifier.weight(1f))
+                Button(onClick = { togglePlay() }, enabled = holder.prepared, modifier = Modifier.heightIn(min = 44.dp)) {
+                    Text(if (playing) "Pause" else "Play", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = { full = false }) { Text("✕ Exit", fontSize = 16.sp) }
+            }
+        }
+        if (!full) {
         // ---------------- header
         Row(Modifier.fillMaxWidth().padding(top = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { vm.screen = Screen.Home }) { Text("← Back", fontSize = 17.sp) }
@@ -314,11 +357,13 @@ fun SongScreen(vm: MainViewModel, id: String) {
             }
         }
 
+        }
+
         // ---------------- lyrics progress / result, visible in every tab
         LyricsStatusBar(vm, id)
 
         // ---------------- chord pictures (guitar and/or piano) for every chord in the song
-        if (showPics && uniqueChords.isNotEmpty()) {
+        if (!full && showPics && uniqueChords.isNotEmpty()) {
             val inst = vm.instrument
             Spacer(Modifier.height(8.dp))
             LazyRow(
@@ -352,6 +397,12 @@ fun SongScreen(vm: MainViewModel, id: String) {
                 if (view == v) Button(onClick = { view = v }, modifier = mod) { Text(name, fontSize = 15.sp) }
                 else OutlinedButton(onClick = { view = v }, modifier = mod) { Text(name, fontSize = 15.sp) }
             }
+            if (!full) {
+                OutlinedButton(onClick = { full = true }, modifier = Modifier.heightIn(min = 44.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) {
+                    FullScreenIcon()
+                }
+            }
         }
 
         // ---------------- chord grid (one row = one bar)
@@ -369,7 +420,7 @@ fun SongScreen(vm: MainViewModel, id: String) {
         }
 
         // ---------------- lyrics (current line highlighted, tap a line to edit / jump)
-        if (view != "chords" && lyrics != null) {
+        if (!full && view != "chords" && lyrics != null) {
             LyricsSourceBar(vm, lyrics, onAi = { vm.getLyrics(id, "ai") }, onSearch = { searchDialog = true })
         }
         if (view == "book" && lyrics != null) {
@@ -386,8 +437,8 @@ fun SongScreen(vm: MainViewModel, id: String) {
             )
         }
 
-        // ---------------- player controls
-        Column(
+        // ---------------- player controls (hidden in full screen)
+        if (!full) Column(
             Modifier
                 .fillMaxWidth()
                 .background(CardWhite, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
@@ -746,5 +797,22 @@ private fun LyricsPane(
                 else -> "Tap a line to edit"
             }
         )
+    }
+}
+
+/** Four corner brackets = "full screen" (drawn, so it shows on every phone). */
+@Composable
+private fun FullScreenIcon() {
+    androidx.compose.foundation.Canvas(Modifier.width(20.dp).height(20.dp)) {
+        val w = size.width
+        val k = w * 0.32f
+        val st = w * 0.11f
+        val c = Teal
+        fun l(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(c, androidx.compose.ui.geometry.Offset(x1, y1), androidx.compose.ui.geometry.Offset(x2, y2), st)
+        l(0f, 0f, k, 0f); l(0f, 0f, 0f, k)
+        l(w, 0f, w - k, 0f); l(w, 0f, w, k)
+        l(0f, w, k, w); l(0f, w, 0f, w - k)
+        l(w, w, w - k, w); l(w, w, w, w - k)
     }
 }
