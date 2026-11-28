@@ -197,3 +197,48 @@ Compile was not checked locally: if CI fails, read the `::error::` lines.
   [Intro]/[Instrumental]/[Outro] chord rows. Tap a line → edit/play dialog. No [Verse]/[Chorus] labels yet
   (would need section detection). Whisper word timestamps could make placement exact later.
 - Batch 2 (**E**, API) not started. A is done.
+
+## 13. NEXT BUILD PLAN (v1.0.8) — owner feedback 2026-11-29, NOT started
+Owner rule still applies: short summary, wait for "go". Owner already asked for these, so the summary can be brief.
+
+### G. Text-size layout bug (owner found it)
+With Large/Extra large text the "No lyrics yet" card is taller than the space left (pane is `weight(1f)` under
+NOW/NEXT + chord pictures, and `LyricsPane`'s Column does not scroll) → the **Get lyrics** button is cut off.
+Fix:
+- `LyricsPane`: when lyrics == null (or a task card shows), make the column `verticalScroll`; put the button(s)
+  FIRST in the card, the explanation text under it.
+- Check the same on every screen at Extra large: lyrics task/error cards, Songbook pane, Song screen options
+  panel (fixed `height(260.dp)`), Live screen, Record screen, Home task card. Anything with a fixed height or
+  inside a `weight(1f)` area must scroll.
+- Consider hiding the chord-picture LazyRow automatically when the screen is short (or a "hide pictures" toggle
+  on the Song screen) so the lyrics/songbook area gets more room.
+
+### H. Lyrics: choose database or AI per song + wrong-song fix
+Owner: "Get lyrics" gave lyrics of the WRONG song (from LRCLIB).
+Cause (server/lyrics.py `from_lrclib`): takes all search results (incl. loose `q=` search) and picks the one
+with the closest DURATION (within 4 s) — never checks the title matches. Any song of similar length can win.
+Server fix:
+- Score each result: title similarity (normalised words, Thai too; e.g. `difflib.SequenceMatcher` on
+  cleaned track name vs cleaned YouTube title, plus artist match bonus) AND duration ≤ 4 s.
+  Require similarity ≥ ~0.6; otherwise return None (→ "not found in the database").
+- Return `match` ("Artist – Track") and `score` in the result (already returns `match`).
+- Add `source=db` (database only, never AI). Cache key already has the source in it; bump lyrics cache to `_v2`.
+App:
+- Replace the single "Get lyrics" button with two: **"Find in lyrics database"** (fast) and
+  **"AI listens to the singing"** (slow, 10–20 min; greyed text "AI not downloaded on the PC" if the server says
+  so — add `GET /health` field `lyrics_ai: true/false`).
+- After database lyrics arrive, show at the top of the lyrics/songbook pane:
+  "From database: <Artist – Track>" + button **"Wrong song? Let the AI listen instead"** and "Search again".
+- Keep the Settings choice as the default for the automatic lookup (below); per-song buttons override it.
+- "Get lyrics again" in More options → same two choices.
+
+### I. Lyrics progress you can see (owner: "no loading, how do I know when it's finished?")
+- Show the lyrics task card (step + % + Cancel) in EVERY tab (Chords/Lyrics/Songbook), e.g. a thin bar under
+  NOW/NEXT, not only inside LyricsPane.
+- When done: "Lyrics ready ✓" snackbar/text and switch to the Songbook tab.
+- Optional: after chords are read, automatically try the database only (fast, no AI) so most songs already
+  have lyrics; if not found, just show the two buttons. Ask the owner if he wants this on by default.
+
+### Still open after that
+- **E** API for other apps (Batch 2) — needs yt-dlp + Deno on the PC.
+- [Verse]/[Chorus] labels in the Songbook; Whisper word timestamps for exact chord placement.
