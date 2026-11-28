@@ -52,8 +52,13 @@ def came_through_tunnel(headers):
     return "cf-connecting-ip" in headers or "cf-ray" in headers
 
 
+def _norm(c):
+    return re.sub(r"[^a-z0-9]", "", (c or "").lower())
+
+
 def code_ok(headers):
-    return secrets.compare_digest(headers.get("x-access-code", "").strip().lower(), CODE)
+    # ignore case, spaces and dashes so "ABCD EFGH JKMN" also works
+    return secrets.compare_digest(_norm(headers.get("x-access-code", "")), _norm(CODE))
 
 
 def publish(url):
@@ -61,6 +66,27 @@ def publish(url):
     req = urllib.request.Request(f"https://ntfy.sh/{TOPIC}", data=url.encode(), method="POST",
                                  headers={"Title": "Chord Reader server address"})
     urllib.request.urlopen(req, timeout=20).read()
+
+
+def self_test(url, tries=12):
+    """Call our own /health through the tunnel, like the phone does. Prints the result."""
+    last = ""
+    for _ in range(tries):
+        time.sleep(5)               # new trycloudflare names take a few seconds to work
+        try:
+            req = urllib.request.Request(url + "/health", headers={"X-Access-Code": CODE,
+                                                                   "User-Agent": "ChordReader-selftest"})
+            body = urllib.request.urlopen(req, timeout=20).read().decode()
+            if '"ok"' in body:
+                print("  [OK] Internet test passed - phones on mobile data can connect now.")
+                return True
+            last = body[:120]
+        except Exception as e:
+            last = str(e)
+    print("  [!!] Internet test FAILED:", last)
+    print("       Phones on mobile data can't connect yet. Restart this window; if it keeps failing,")
+    print("       send a photo of this window to Claude.")
+    return False
 
 
 def _publisher():
@@ -81,7 +107,7 @@ def _run_tunnel(port):
     while True:
         try:
             proc = subprocess.Popen(
-                [CLOUDFLARED, "tunnel", "--no-autoupdate", "--url", f"http://localhost:{port}"],
+                [CLOUDFLARED, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         except Exception as e:
             print("  Internet access is off: could not start cloudflared:", e)
@@ -95,8 +121,10 @@ def _run_tunnel(port):
                 print("  Connection code for the app (Settings > Use it away from home):  " + CODE + "\n")
                 try:
                     publish(state["url"])
+                    print("  [OK] Address sent to ntfy.sh - the app can find it.")
                 except Exception as e:
-                    print("  (could not post the address to ntfy.sh:", e, ")")
+                    print("  [!!] Could not send the address to ntfy.sh:", e)
+                threading.Thread(target=self_test, args=(state["url"],), daemon=True).start()
         proc.wait()
         state["url"] = None
         print("  cloudflared stopped - restarting it in 10 s")

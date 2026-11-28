@@ -119,6 +119,14 @@ Owner rule: for big changes, give a short summary first and wait for "go". Keep 
 Owner skipped `download_lyrics_ai.bat` for now (lyrics database only until then).
 
 ### A. Internet access doesn't work (mobile data + connection code fails)
+**Fix attempt pushed (v1.0.6, 2026-11-29) — waiting for owner test:**
+- `remote.py`: tunnel now points at `http://127.0.0.1:7860` (was `localhost` → on Windows can resolve to IPv6
+  `::1` while uvicorn listens on IPv4 only → Cloudflare "connection refused"). Prints "[OK] Address sent to ntfy.sh",
+  then self-tests its own tunnel `/health` with the code → "[OK] Internet test passed" / "[!!] Internet test FAILED: …".
+  Code check ignores case/spaces/dashes.
+- App: `ServerApi.normCode()` (user can type the code without dashes); error says which step failed:
+  noAddress (nothing on ntfy for this code) / wrongCode (401) / noAnswer (URL found, no answer).
+- If it still fails: get a photo of the server window, then try the suspects below.
 Known facts (checked on the PC folder): `server/cloudflared.exe` downloaded OK (55 MB) and `server/config.json`
 exists → `remote.py` ran and made the code. So the failure is after that. Suspects, check in this order:
 1. Ask the owner for a **screenshot of the server window**: does it print "Internet access is ON: https://….trycloudflare.com"?
@@ -145,6 +153,11 @@ Add a Sensitivity slider (Low / Medium / High) so the owner can tune it.
 Owner doesn't want it over-sensitive. Plan: loudness-normalise before chord recognition (ffmpeg `dynaudnorm`
 or `loudnorm` on the copy used by lv-chordia only, not beats), so quiet passages get chords; keep "N" (no chord)
 where it is truly silent (RMS below a floor). Bump cache to `_v3`. Maybe a Settings toggle "Hear quiet parts".
+
+### F. Songbook view (owner sent 4 example pictures 2026-11-29)
+Chords written above the lyric words, line by line (like printed Thai/English worship songbooks; Ultimate-Guitar
+style with [Intro]/[Verse] labels). Needs lyrics with word timings to place each chord over the right word.
+Plan to be agreed with the owner before building.
 
 ### E. Chord Reader as an API for other apps (e.g. owner's Youth Alpha / Base44 app)
 Goal: another app sends a song link → gets chords back, shown in Chord Reader's own live format.

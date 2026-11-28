@@ -251,6 +251,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun findServer(): Pair<ServerApi, String>? {
         val home = serverUrl.trim()
         val code = remoteCode.trim()
+        lastProblem = null
         if (home.startsWith("http")) {
             val api = ServerApi(home, code)
             if (api.isAwake()) return api to "home"
@@ -260,10 +261,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val api = ServerApi(u, code)
             if (api.isAwake()) return api to "internet"
         }
-        val u = ServerApi.lookupTunnel(code) ?: return null
+        val u = ServerApi.lookupTunnel(code)
+        if (u == null) { lastProblem = "noAddress"; return null }
         tunnelUrl = u
         val api = ServerApi(u, code)
-        return if (api.isAwake()) api to "internet" else null
+        if (api.isAwake()) return api to "internet"
+        lastProblem = if (api.healthStatus() == 401) "wrongCode" else "noAnswer"
+        return null
+    }
+
+    /** Why the last internet attempt failed: "noAddress" (no address posted for this code) or "noAnswer". */
+    private var lastProblem: String? = null
+
+    private fun reachError(): String = when {
+        remoteCode.isBlank() -> "Can't reach your PC. Is the Chord Reader server window open, and is your phone on the same Wi-Fi? (To use it away from home, add the connection code in Settings.)"
+        lastProblem == "noAddress" -> "Can't find your PC on the internet. Is the server window open? Check the connection code in Settings matches the one in the server window."
+        lastProblem == "wrongCode" -> "Your PC answered, but the connection code is wrong. Copy the code from the server window into Settings."
+        else -> "Found your PC's internet address, but it didn't answer. Look at the server window: it should say \"[OK] Internet test passed\". If not, restart the server."
     }
 
     private suspend fun connect(onStep: (String) -> Unit): ServerApi {
@@ -271,10 +285,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val deadline = System.currentTimeMillis() + 40_000L
         while (true) {
             findServer()?.let { return it.first }
-            if (System.currentTimeMillis() > deadline) throw IOException(
-                if (remoteCode.isBlank()) "Can't reach your PC. Is the Chord Reader server window open, and is your phone on the same Wi-Fi?"
-                else "Can't reach your PC. Is the Chord Reader server window open? (Check the connection code in Settings.)"
-            )
+            if (System.currentTimeMillis() > deadline) throw IOException(reachError())
             delay(4000)
         }
     }
@@ -414,7 +425,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             serverCheck = when (how) {
                 "home" -> "✓ Connected over home Wi-Fi."
                 "internet" -> "✓ Connected over the internet."
-                else -> "✗ Couldn't reach your PC. Check that the server window is open, the address / connection code, and (for home Wi-Fi) that the phone is on the same Wi-Fi."
+                else -> "✗ " + reachError()
             }
         }
     }

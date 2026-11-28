@@ -15,7 +15,8 @@ import java.util.concurrent.TimeUnit
  * code = connection code from the server window. It is sent with every request;
  * the PC only checks it when the request comes over the internet (Cloudflare tunnel).
  */
-class ServerApi(baseUrl: String, private val code: String = "") {
+class ServerApi(baseUrl: String, rawCode: String = "") {
+    private val code = normCode(rawCode)
     private val base = baseUrl.trim().trimEnd('/')
 
     private val client = shared.newBuilder()
@@ -31,6 +32,12 @@ class ServerApi(baseUrl: String, private val code: String = "") {
         .build()
 
     companion object {
+        /** "ABCD EFGH JKMN" / "abcdefghjkmn" → "abcd-efgh-jkmn" (the form the PC uses). */
+        fun normCode(c: String): String {
+            val a = c.lowercase().filter { it.isLetterOrDigit() }
+            return if (a.length == 12) "${a.substring(0, 4)}-${a.substring(4, 8)}-${a.substring(8)}" else a
+        }
+
         private val shared = OkHttpClient.Builder()
             .connectTimeout(60, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
@@ -42,7 +49,7 @@ class ServerApi(baseUrl: String, private val code: String = "") {
          * ntfy.sh topic named after the connection code. Returns the newest address, or null.
          */
         fun lookupTunnel(code: String): String? = try {
-            val url = "https://ntfy.sh/chordreader-${code.trim().lowercase()}/json?poll=1&since=all"
+            val url = "https://ntfy.sh/chordreader-${normCode(code)}/json?poll=1&since=all"
             val q = shared.newBuilder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
             q.newCall(Request.Builder().url(url).build()).execute().use { r ->
                 if (!r.isSuccessful) null
@@ -55,6 +62,13 @@ class ServerApi(baseUrl: String, private val code: String = "") {
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** HTTP status of /health (200 ok, 401 wrong code), or -1 when nothing answers. */
+    fun healthStatus(): Int = try {
+        quick.newCall(Request.Builder().url("$base/health").build()).execute().use { it.code }
+    } catch (e: Exception) {
+        -1
     }
 
     /** True when the server on the PC answers. */
