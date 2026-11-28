@@ -126,6 +126,9 @@ Owner skipped `download_lyrics_ai.bat` for now (lyrics database only until then)
   Code check ignores case/spaces/dashes.
 - App: `ServerApi.normCode()` (user can type the code without dashes); error says which step failed:
   noAddress (nothing on ntfy for this code) / wrongCode (401) / noAnswer (URL found, no answer).
+- Owner test result: tunnel + self-test OK, but posting to ntfy failed: `SSL: CERTIFICATE_VERIFY_FAILED certificate
+  has expired` (venv Python's CA list on Windows). Fixed: `remote._ssl_context()` uses certifi; backup = `curl.exe`
+  (Windows cert store). Server-only fix, no new APK needed — owner restarts start_server.bat.
 - If it still fails: get a photo of the server window, then try the suspects below.
 Known facts (checked on the PC folder): `server/cloudflared.exe` downloaded OK (55 MB) and `server/config.json`
 exists → `remote.py` ran and made the code. So the failure is after that. Suspects, check in this order:

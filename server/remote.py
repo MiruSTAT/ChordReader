@@ -61,11 +61,33 @@ def code_ok(headers):
     return secrets.compare_digest(_norm(headers.get("x-access-code", "")), _norm(CODE))
 
 
+def _ssl_context():
+    # Python on Windows can carry an out-of-date certificate list ("certificate has expired").
+    # certifi ships a fresh one (it comes with requests).
+    import ssl
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
 def publish(url):
     """Post the tunnel address to ntfy.sh so the app can find it."""
     req = urllib.request.Request(f"https://ntfy.sh/{TOPIC}", data=url.encode(), method="POST",
                                  headers={"Title": "Chord Reader server address"})
-    urllib.request.urlopen(req, timeout=20).read()
+    try:
+        urllib.request.urlopen(req, timeout=20, context=_ssl_context()).read()
+    except Exception as first:
+        # backup: Windows' own curl.exe uses the Windows certificate store
+        try:
+            r = subprocess.run(["curl.exe" if os.name == "nt" else "curl", "-s", "-f", "-m", "20",
+                                "-H", "Title: Chord Reader server address", "-d", url,
+                                f"https://ntfy.sh/{TOPIC}"], capture_output=True, timeout=30)
+            if r.returncode != 0:
+                raise RuntimeError(f"curl exit {r.returncode}")
+        except Exception as second:
+            raise RuntimeError(f"{first} / backup: {second}")
 
 
 def self_test(url, tries=12):
@@ -76,7 +98,7 @@ def self_test(url, tries=12):
         try:
             req = urllib.request.Request(url + "/health", headers={"X-Access-Code": CODE,
                                                                    "User-Agent": "ChordReader-selftest"})
-            body = urllib.request.urlopen(req, timeout=20).read().decode()
+            body = urllib.request.urlopen(req, timeout=20, context=_ssl_context()).read().decode()
             if '"ok"' in body:
                 print("  [OK] Internet test passed - phones on mobile data can connect now.")
                 return True
