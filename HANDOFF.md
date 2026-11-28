@@ -1,6 +1,6 @@
 # Chord Reader — HANDOFF (for the next chat / AI)
 
-Last updated: 2026-11-29 (v1.0.5). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
+Last updated: 2026-11-29 (v1.0.5 + owner feedback, see section 11). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
 Read this first, then continue with **"Next updates"** at the bottom.
 
 ---
@@ -114,7 +114,44 @@ Chord edits are stored per beat index in the ORIGINAL key.
    get theirs on app start; ♪ / 🎙 placeholder otherwise.
    Not testable from the cloud sandbox: LRCLIB, ntfy, cloudflared (network blocked) — check on the owner's PC.
 
-## 11. Next updates (still to do)
+## 11. Owner feedback on v1.0.5 (2026-11-29) — NEXT UPDATES (not started)
 Owner rule: for big changes, give a short summary first and wait for "go". Keep replies concise.
-- Get test feedback on v1.0.4 (piano/recorder/tuner/UI) and v1.0.5 (thumbnails, internet, lyrics).
-- Ideas: show lyrics words under the chord grid (chords above words, like a songbook).
+Owner skipped `download_lyrics_ai.bat` for now (lyrics database only until then).
+
+### A. Internet access doesn't work (mobile data + connection code fails)
+Known facts (checked on the PC folder): `server/cloudflared.exe` downloaded OK (55 MB) and `server/config.json`
+exists → `remote.py` ran and made the code. So the failure is after that. Suspects, check in this order:
+1. Ask the owner for a **screenshot of the server window**: does it print "Internet access is ON: https://….trycloudflare.com"?
+   - No line → cloudflared didn't start/connect (Windows Firewall/SmartScreen blocking cloudflared.exe, or ISP blocks
+     Cloudflare's tunnel port 7844 → try `--protocol http2`).
+   - Line shown → test that URL + `/health` in the phone browser on mobile data (expect 401 without code = tunnel OK).
+2. ntfy publish failing ("could not post the address" line) or ntfy.sh blocked → app never finds the URL.
+   Add a fallback: Settings field to paste the tunnel URL manually, and show the found URL in "Test connection".
+3. App side: `ServerApi.lookupTunnel` / `findServer()` — make "Test connection" show WHICH step failed
+   (ntfy lookup / URL found but health failed / wrong code 401) instead of one generic message.
+
+### B. Recordings are lost when the connection fails
+Cause: `startRecording` moves the temp file into the new song folder, and `runNewSong` deletes that folder on any
+error. Fix: on failure for recordings (and phone files), keep the folder as a song with status "not read yet"
+(meta without analysis) + "Read chords" retry button on the song row/screen. Never delete user recordings.
+
+### C. Live chords too sensitive (background noise / "air" becomes chords)
+`music/LiveAudio.kt` (FFT→chroma→templates). Add: noise gate on RMS (auto-calibrate room noise for ~1 s when
+the screen opens, gate = noise floor × margin), minimum chroma "peakiness"/template-score confidence, and require
+the same chord for ~300–500 ms before showing it (hold/hysteresis). Show "—" when below the gate.
+Add a Sensitivity slider (Low / Medium / High) so the owner can tune it.
+
+### D. Soft sounds not detected by the chord reader (server) — find a middle ground
+Owner doesn't want it over-sensitive. Plan: loudness-normalise before chord recognition (ffmpeg `dynaudnorm`
+or `loudnorm` on the copy used by lv-chordia only, not beats), so quiet passages get chords; keep "N" (no chord)
+where it is truly silent (RMS below a floor). Bump cache to `_v3`. Maybe a Settings toggle "Hear quiet parts".
+
+### E. Chord Reader as an API for other apps (e.g. owner's Youth Alpha / Base44 app)
+Goal: another app sends a song link → gets chords back, shown in Chord Reader's own live format.
+Proposed design (to confirm with owner):
+- `POST /api/v1/songs {url}` (header `X-Api-Key`, keys in `config.json`) → `{id}`; `GET /api/v1/songs/{id}` →
+  status + same JSON as `/analyze`.
+- Download on the PC: needs yt-dlp + Deno JS runtime on Windows (winget `DenoLand.Deno`); home IP is usually OK.
+- `GET /view/{id}` → a web page with the YouTube embed player (IFrame API `getCurrentTime()`) driving the same
+  NOW/NEXT + bar grid → other apps just open/iframe this link. Works through the Cloudflare tunnel (needs A fixed).
+- Optional later: `chordreader://` deep link so other apps can open the Android app directly.
