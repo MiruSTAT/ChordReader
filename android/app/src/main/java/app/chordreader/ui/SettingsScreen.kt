@@ -1,0 +1,125 @@
+package app.chordreader.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.chordreader.MainViewModel
+import app.chordreader.Screen
+
+@Composable
+fun SettingsScreen(vm: MainViewModel) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { vm.screen = Screen.Home }) { Text("← Back", fontSize = 17.sp) }
+            Title("Settings")
+        }
+
+        Card {
+            Text("Server address", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Label("Your Hugging Face Space link, e.g. https://yourname-chordreader.hf.space")
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = vm.serverUrl,
+                onValueChange = { vm.updateServerUrl(it) },
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 16.sp),
+                placeholder = { Text("https://….hf.space") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { vm.testServer() }) { Text("Test connection", fontSize = 16.sp) }
+            vm.serverCheck?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(it, fontSize = 15.sp)
+            }
+        }
+
+        Card {
+            Text("How to read chords", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Choice(
+                selected = vm.mode == "standard",
+                title = "Standard (faster)",
+                desc = "Reads the full song.",
+                onClick = { vm.updateMode("standard") }
+            )
+            Choice(
+                selected = vm.mode == "vocal_removal",
+                title = "Vocal removal (slower)",
+                desc = "Removes voice and drums first. Try it if chords look wrong.",
+                onClick = { vm.updateMode("vocal_removal") }
+            )
+        }
+
+        Card {
+            Toggle("Simple chords", "Show easy chord names (e.g. G instead of G9/B)", vm.simple) { vm.updateSimple(it) }
+            Spacer(Modifier.height(10.dp))
+            Toggle("Guitar chord shapes", "Show finger diagrams under the current chord", vm.showShapes) { vm.updateShowShapes(it) }
+        }
+
+        Card {
+            Text("Text size", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Normal" to 1.0f, "Large" to 1.15f, "Extra large" to 1.3f).forEach { (name, v) ->
+                    if (vm.textScale == v) {
+                        Button(onClick = { vm.updateTextScale(v) }) { Text(name) }
+                    } else {
+                        OutlinedButton(onClick = { vm.updateTextScale(v) }) { Text(name) }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun Choice(selected: Boolean, title: String, desc: String, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        RadioButton(selected = selected, onClick = onClick)
+        Column(Modifier.weight(1f)) {
+            TextButton(onClick = onClick) { Text(title, fontSize = 17.sp, color = Ink) }
+            Label(desc, Modifier.padding(start = 12.dp))
+        }
+    }
+}
+
+@Composable
+private fun Toggle(title: String, desc: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Label(desc)
+        }
+        Switch(checked = value, onCheckedChange = onChange)
+    }
+}

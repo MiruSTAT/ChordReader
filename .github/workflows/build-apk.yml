@@ -1,0 +1,55 @@
+# Builds the Android app (APK) for free on GitHub every time you upload changes.
+# The finished APK appears under "Releases" on your repo page.
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Build
+        working-directory: android
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Show compile errors
+        if: failure()
+        working-directory: android
+        run: |
+          grep -E "^e: |What went wrong|Could not|error:" build.log | head -40 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk ChordReader.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChordReader-apk
+          path: ChordReader.apk
+
+      - name: Publish to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Chord Reader 1.0.${{ github.run_number }}
+          body: "Download ChordReader.apk below and open it on your phone to install."
+          files: ChordReader.apk
