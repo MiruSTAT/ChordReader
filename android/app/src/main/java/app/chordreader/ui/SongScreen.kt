@@ -633,6 +633,8 @@ fun SongScreen(vm: MainViewModel, id: String) {
     if (el != null && lyrics != null && el in lyrics.lines.indices) {
         val line = lyrics.lines[el]
         var text by remember(el) { mutableStateOf(line.text) }
+        val secNow = remember(lyrics, el) { sectionLabels(lyrics, analysis.beats)[el] ?: "" }
+        var sec by remember(el, secNow) { mutableStateOf(secNow) }
         AlertDialog(
             onDismissRequest = { editLine = null },
             title = { Text("Lyrics line") },
@@ -642,6 +644,11 @@ fun SongScreen(vm: MainViewModel, id: String) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(value = text, onValueChange = { text = it },
                         textStyle = TextStyle(fontSize = 18.sp))
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(value = sec, onValueChange = { sec = it }, singleLine = true,
+                        label = { Text("Section name above this line") },
+                        placeholder = { Text("e.g. Verse 1, Chorus, Bridge (empty = none)") },
+                        textStyle = TextStyle(fontSize = 17.sp))
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = {
                         seekTo((line.start * 1000 / timeScale).toInt())
@@ -653,8 +660,14 @@ fun SongScreen(vm: MainViewModel, id: String) {
             confirmButton = {
                 TextButton(onClick = {
                     val lines = lyrics.lines.toMutableList()
-                    lines[el] = line.copy(text = text.trim())
-                    vm.saveLyrics(id, lyrics.copy(lines = lines))
+                    val t = text.trim()
+                    // changed words: the AI word timings no longer fit -> fall back to the estimate
+                    lines[el] = if (t == line.text) line else line.copy(text = t, words = emptyList())
+                    val secs = lyrics.sections.toMutableMap()
+                    val auto = autoSections(lyrics, analysis.beats)[el] ?: ""
+                    val wanted = sec.trim()
+                    if (wanted == auto) secs.remove(el) else secs[el] = wanted   // "" = no label here
+                    vm.saveLyrics(id, lyrics.copy(lines = lines, sections = secs))
                     editLine = null
                 }) { Text("Save", fontSize = 17.sp) }
             },
@@ -770,7 +783,7 @@ private fun lineIndexAt(l: Lyrics, t: Double): Int {
     return idx
 }
 
-private const val AI_MISSING = "The lyrics AI isn't set up on your PC yet, so only the database can be used."
+private const val AI_MISSING = "The lyrics AI isn't set up yet: on the PC double-click set_groq_key.bat in the server folder and paste a free key from console.groq.com."
 
 private fun lyricsWorking(vm: MainViewModel) = vm.lyricsTask.let { it != null && it.error == null }
 
@@ -844,7 +857,7 @@ private fun LyricsPane(
                 Spacer(Modifier.height(6.dp))
                 Text("No lyrics yet", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
-                Label("Database: fast and exact when the song is known. AI: listens to the singing on your PC — slow (10–20 min), good for covers and songs that aren't in the database.")
+                Label("Database: fast and exact when the song is known. AI: listens to the singing (online with Groq, a few minutes) and places chords on the exact words — good for covers and songs that aren't in the database.")
             }
         }
         return
@@ -904,7 +917,8 @@ private fun exportParts(lyrics: Lyrics?, a: Analysis, labels: List<String>, bars
     if (lyrics != null && lyrics.lines.isNotEmpty()) {
         return buildSongbook(lyrics, a.beats, labels, a.duration).flatMap { r ->
             if (r.line < 0) listOf(Part.Label(r.label), Part.Chords(r.words.map { it.chord }))
-            else listOf(Part.Words(r.words.map { it.chord to it.word }))
+            else (if (r.label.isNotEmpty()) listOf(Part.Label(r.label)) else emptyList()) +
+                listOf(Part.Words(r.words.map { it.chord to it.word }))
         }
     }
     return listOf(Part.Bars(bars.map { b ->

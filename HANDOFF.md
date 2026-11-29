@@ -1,6 +1,6 @@
 # Chord Reader — HANDOFF (for the next chat / AI)
 
-Last updated: 2026-11-29 (v1.0.11 export pushed, see section 16). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
+Last updated: 2026-11-29 (J + word timings + sections pushed, see section 17). Owner: Raphael (GitHub **MiruSTAT**, Hugging Face **Mirukusama**).
 Read this first, then do **"NEXT CHAT — TO DO"** right below (details are in the numbered sections).
 
 ## ★ NEXT CHAT — TO DO (owner asked 2026-11-29: "complete the rest in the next chat")
@@ -10,19 +10,23 @@ APK), then copy changed files to `C:\Users\USER\Desktop\ChordReader` (device_com
 1. **First ask for test results** of v1.0.8–v1.0.11 (sections 14–16): database lyrics on the song that was
    wrong, progress bar, Large/Extra-large text, full screen (landscape too), export PDF/picture/Word on a
    Thai song. Fix anything broken before new work.
-2. **J. Lyrics AI via Groq** (section 13 J) — server only. Owner needs a free key from console.groq.com;
+2. ~~**J. Lyrics AI via Groq**~~ DONE (section 17) (section 13 J) — server only. Owner needs a free key from console.groq.com;
    `start_server.bat` asks once → `server/config.json` `groq_key`. `lyrics.ai_available()` must return True
    when the key is set (app greys the AI button from `/health` `lyrics_ai`). Order: Groq → local Whisper →
    friendly error. 429 → "Groq limit reached, try in a few minutes". App Settings "Lyrics AI model" →
    Groq large-v3 / turbo (pref `lyrics_model`; server maps it).
-3. **Word timings → exact chord placement**: Groq `timestamp_granularities[]=word`; save `words` per line in
+3. ~~**Word timings → exact chord placement**~~ DONE (section 17): Groq `timestamp_granularities[]=word`; save `words` per line in
    lyrics.json (`LyricLine.words` = list of {start,end,text}); `buildSongbook` uses real word times when
    present, else the current letter-spread estimate. Exports use the same rows automatically.
-4. **[Verse]/[Chorus] labels** in the Songbook (and exports): find repeated lyric lines/blocks (normalised
+4. ~~**[Verse]/[Chorus] labels**~~ DONE (section 17) in the Songbook (and exports): find repeated lyric lines/blocks (normalised
    text similarity) → the most repeated block = Chorus, others Verse 1/2…, Bridge for a one-off block late in
    the song. Keep [Intro]/[Instrumental]/[Outro]. Let the owner rename a label by tapping it (save in lyrics.json).
 NOT in the next chat (owner 2026-11-29): **K** (move server online) and **E** (API for other apps) —
 postponed; only start them when the owner asks.
+K research was already done (2026-11-29, before the owner postponed it): Hugging Face Spaces Gradio/Docker
+now need PRO; Oracle Always Free A1 halved to 2 OCPU / 12 GB (card needed at sign-up); Render free 512 MB /
+0.1 CPU (too small); Modal Starter $0 + $30/month credits, per-second billing (best fit, untested).
+Re-check these limits before building — they change often.
 
 
 ---
@@ -338,3 +342,30 @@ Share menu opens (FileProvider `${applicationId}.files`, `res/xml/file_paths.xml
 - `export/DocxWriter.kt`: hand-written .docx zip. Lyrics lines = borderless one-row tables (chord over word per
   cell, noWrap) because Courier alignment broke for Thai (Thai glyphs narrower). Chord chart = Courier text.
   Chord pictures = one embedded PNG. Tested on a PC with kotlinc (from GitHub releases) + LibreOffice render.
+
+## 17. Pushed 2026-11-29 (J, word timings, sections) — NOT yet tested on the owner's phone/PC
+Changed files: `server/lyrics.py`, `server/app.py`, `server/remote.py`, `server/start_server.bat`,
+new `server/set_groq_key.bat`, `README.md`, app `data/Data.kt`, `MainViewModel.kt`, `ui/SongScreen.kt`,
+`ui/SongbookPane.kt`, `ui/SettingsScreen.kt`, new `ui/SongbookBuild.kt` (BookWord/BookRow/buildSongbook moved here).
+- **J server**: `lyrics.from_groq()` = Demucs vocals → 16 kHz mono 48k mp3 (ffmpeg) → POST
+  `api.groq.com/openai/v1/audio/transcriptions` (multipart by hand, urllib + certifi context from remote.py),
+  `verbose_json`, `timestamp_granularities[]` segment + word, temperature 0. Model map large-v3 →
+  `whisper-large-v3`, large-v3-turbo → `whisper-large-v3-turbo`. 429 → "Groq limit reached, try again in a few
+  minutes"; 401/403 → "key not accepted". `groq_key()` re-reads config.json each call (no restart needed).
+  `ai_available()` True when a key is set. Order: Groq → local Whisper (if downloaded) → friendly error.
+  `remote.ask_groq_key()` runs from start_server.bat once (`groq_asked` flag); `set_groq_key.bat` changes it.
+  AI cache `<hash>_lyrics_<source>_<model>_<groq|local>_v3.json`.
+- **Words**: `build_lines()` shared by Groq + local Whisper (`word_timestamps=True` now); each line gets
+  `words` [{start,end,text}] by word midpoint inside the segment. App `LyricWord`, `LyricLine.words`,
+  `LyricLine.toJson/fromJson`. Editing a line's text drops its words (falls back to the estimate).
+  `placeChords()`: AI timings → each word's char offset in the line (indexOf from a cursor, never starting
+  on a Thai mark, needs ≥60% of words found) → chord goes on the word sung at its time (+0.1 s); pieces are cut
+  at spaces AND at chord offsets (`BookWord.glue` = no space before it on screen; exports add a small space).
+  Without timings: same letter-spread estimate as before, snapped to whole words.
+- **Sections**: `autoSections()` — lines grouped by similarity (edit distance ≥ 0.8); the 2–10-line run that
+  repeats most (times × length) = Chorus; other blocks (split by chorus / long gaps) = Verse 1, 2…; a one-off
+  block after the 2nd chorus, before a chorus or at the end, ≤ 8 lines = Bridge; a block starting like the chorus
+  (half its lines chorus lines) = Chorus. `sectionLabels()` = auto + owner names (`Lyrics.sections`, key = line
+  index, "" = no label; saved in lyrics.json). Line dialog has "Section name above this line".
+  Labels show above lyric rows on screen and as `Part.Label` in exports.
+  Tested with kotlinc (fake V C V C Bridge C + partial C song, Thai line with word timings): all correct.

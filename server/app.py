@@ -181,7 +181,7 @@ async def get_lyrics(file: UploadFile = File(None), title: str = Form(""), durat
     if file is None:
         raise HTTPException(400, "The song file is missing.")
     path, digest = await save_upload(file)
-    cache_file = os.path.join(CACHE_DIR, f"{digest}_lyrics_{source}_{model}_v2.json")
+    cache_file = os.path.join(CACHE_DIR, f"{digest}_lyrics_{source}_{model}_{'groq' if lyrics.groq_key() else 'local'}_v3.json")
     return queue_job(path, lambda p, prog: lyrics.get_lyrics(p, title, duration, source, model, prog), cache_file)
 
 

@@ -87,29 +87,58 @@ class Analysis(
     }
 }
 
-/** One lyrics line. start/end in seconds (song time). */
-data class LyricLine(val start: Double, val end: Double, val text: String)
+/** One sung word (from the AI): start/end in seconds (song time). */
+data class LyricWord(val start: Double, val end: Double, val text: String)
 
-/** lyrics.json: where the lyrics came from + the lines. match = "Artist - Track" found in the database. */
-data class Lyrics(val source: String, val language: String, val lines: List<LyricLine>, val match: String = "") {
+/** One lyrics line. start/end in seconds (song time). words = exact word timings (AI only, else empty). */
+data class LyricLine(val start: Double, val end: Double, val text: String, val words: List<LyricWord> = emptyList()) {
+    fun toJson(): JSONObject = JSONObject().put("start", start).put("end", end).put("text", text).apply {
+        if (words.isNotEmpty()) put("words", JSONArray().apply {
+            words.forEach { put(JSONObject().put("start", it.start).put("end", it.end).put("text", it.text)) }
+        })
+    }
+
+    companion object {
+        fun fromJson(l: JSONObject): LyricLine {
+            val w = l.optJSONArray("words")
+            val words = if (w == null) emptyList() else List(w.length()) { k ->
+                val o = w.getJSONObject(k)
+                LyricWord(o.optDouble("start", 0.0), o.optDouble("end", 0.0), o.optString("text", "").trim())
+            }.filter { it.text.isNotEmpty() }
+            return LyricLine(l.optDouble("start", 0.0), l.optDouble("end", 0.0), l.optString("text", ""), words)
+        }
+    }
+}
+
+/**
+ * lyrics.json: where the lyrics came from + the lines. match = "Artist - Track" found in the database.
+ * sections = names the owner gave a section (key = first line index of that section, e.g. 4 -> "Pre-chorus").
+ */
+data class Lyrics(
+    val source: String, val language: String, val lines: List<LyricLine>, val match: String = "",
+    val sections: Map<Int, String> = emptyMap(),
+) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("source", source); put("language", language); put("match", match)
-        put("lines", JSONArray().apply {
-            lines.forEach { put(JSONObject().put("start", it.start).put("end", it.end).put("text", it.text)) }
+        put("lines", JSONArray().apply { lines.forEach { put(it.toJson()) } })
+        if (sections.isNotEmpty()) put("sections", JSONObject().apply {
+            sections.forEach { (k, v) -> put(k.toString(), v) }
         })
     }
 
     companion object {
         fun fromJson(o: JSONObject): Lyrics {
             val a = o.optJSONArray("lines") ?: JSONArray()
+            val sec = HashMap<Int, String>()
+            o.optJSONObject("sections")?.let { so ->
+                so.keys().forEach { k -> k.toIntOrNull()?.let { sec[it] = so.optString(k) } }
+            }
             return Lyrics(
                 source = o.optString("source", ""),
                 language = o.optString("language", ""),
                 match = o.optString("match", ""),
-                lines = List(a.length()) { i ->
-                    val l = a.getJSONObject(i)
-                    LyricLine(l.optDouble("start", 0.0), l.optDouble("end", 0.0), l.optString("text", ""))
-                }
+                lines = List(a.length()) { i -> LyricLine.fromJson(a.getJSONObject(i)) },
+                sections = sec,
             )
         }
     }

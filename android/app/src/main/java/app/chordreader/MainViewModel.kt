@@ -394,10 +394,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val jobId = api.submitLyrics(file, title, analysisDur, src, model)
                     val r = waitForJob(api, jobId) { msg, p -> lstep(msg, p) }
                     val a = r.getJSONArray("lines")
-                    val lines = List(a.length()) { i ->
-                        val o = a.getJSONObject(i)
-                        LyricLine(o.optDouble("start"), o.optDouble("end"), o.optString("text"))
-                    }.filter { it.text.isNotBlank() }
+                    val lines = List(a.length()) { i -> LyricLine.fromJson(a.getJSONObject(i)) }.filter { it.text.isNotBlank() }
                     if (lines.isEmpty()) throw IOException("No lyrics were found in this song.")
                     Lyrics(r.optString("source"), r.optString("language"), lines, r.optString("match"))
                         .also { store.writeLyrics(id, it) }

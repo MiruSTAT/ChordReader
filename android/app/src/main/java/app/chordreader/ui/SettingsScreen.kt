@@ -93,18 +93,18 @@ fun SettingsScreen(vm: MainViewModel) {
             Text("Lyrics AI model", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Choice(
                 selected = vm.lyricsModel == "large-v3",
-                title = "Whisper large-v3 (most accurate)",
-                desc = "About 10–20 min per song on your PC.",
+                title = "Groq large-v3 (accurate)",
+                desc = "Online, free. About 2–5 min per song (separating the voice on your PC takes most of it).",
                 onClick = { vm.updateLyricsModel("large-v3") }
             )
             Choice(
                 selected = vm.lyricsModel == "large-v3-turbo",
-                title = "Whisper large-v3-turbo (faster)",
-                desc = "About 3–6 min per song. Slightly less accurate.",
+                title = "Groq turbo (faster)",
+                desc = "Online, free. A little faster, slightly less accurate.",
                 onClick = { vm.updateLyricsModel("large-v3-turbo") }
             )
             Spacer(Modifier.height(4.dp))
-            Label("The AI must be downloaded once on the PC: double-click download_lyrics_ai.bat in the server folder.")
+            Label("Needs a free Groq key on the PC once: double-click set_groq_key.bat in the server folder (get the key at console.groq.com). Only the singing voice is sent to Groq.")
         }
 
         Card {

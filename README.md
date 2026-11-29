@@ -26,7 +26,9 @@ Hugging Face now charges for this kind of server, so your own PC does the chord 
 > Settings → *Use it away from home*. The app then finds your PC over the internet (free Cloudflare tunnel).
 > Friends can use the same APK + code. Your PC must stay on with the window open.
 >
-> **Lyrics AI (optional):** double-click **download_lyrics_ai.bat** once (large-v3 ≈ 3 GB, turbo ≈ 1.6 GB).
+> **Lyrics AI (free, online):** make a free key at **console.groq.com** (no card). `start_server.bat` asks for it once,
+> or double-click **set_groq_key.bat**. Only the separated singing voice is sent to Groq.
+> `download_lyrics_ai.bat` (local Whisper, ~3 GB) is only an optional offline backup.
 
 ---
 

@@ -13,6 +13,7 @@ if not exist cloudflared.exe (
   curl.exe -L --fail -o cloudflared.part https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe && move /y cloudflared.part cloudflared.exe >nul
   if not exist cloudflared.exe echo Could not download cloudflared. The app still works on home Wi-Fi.
 )
+venv\Scripts\python -c "import remote;remote.ask_groq_key()"
 echo.
 echo ================================================================
 venv\Scripts\python -c "import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.connect(('8.8.8.8',80));print('  Put this address in the app Settings:  http://'+s.getsockname()[0]+':7860')"

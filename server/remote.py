@@ -47,6 +47,32 @@ CODE = load_config()["code"]
 TOPIC = "chordreader-" + CODE
 
 
+def ask_groq_key(force=False):
+    """Ask once for the free Groq key (online lyrics AI). Kept in config.json, never in the app/repo."""
+    cfg = load_config()
+    if not force and (cfg.get("groq_key") or cfg.get("groq_asked")):
+        return
+    print()
+    print("  ---- Lyrics AI (online, free) ----")
+    print("  1. Open https://console.groq.com in a browser and sign in (free, no card).")
+    print("  2. Click 'API Keys' > 'Create API Key', copy it (it starts with gsk_).")
+    print("  3. Paste it here and press Enter.  (Just press Enter to skip;")
+    print("     you can add it later with set_groq_key.bat.)")
+    try:
+        key = input("  Groq key: ").strip().strip('"')
+    except EOFError:
+        key = ""
+    if key:
+        cfg["groq_key"] = key
+        print("  [OK] Key saved in server\\config.json - 'AI listens to the singing' now works.")
+    else:
+        print("  Skipped. The lyrics database still works.")
+    cfg["groq_asked"] = True
+    with open(CONFIG, "w") as f:
+        json.dump(cfg, f, indent=2)
+    print()
+
+
 def came_through_tunnel(headers):
     """Cloudflare adds Cf-Connecting-Ip to every request it forwards."""
     return "cf-connecting-ip" in headers or "cf-ray" in headers
